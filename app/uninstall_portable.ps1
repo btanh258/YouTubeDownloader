@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][int]$ParentId
 )
 $ErrorActionPreference = 'Stop'
-$root = (Resolve-Path -LiteralPath $AppDir).ProviderPath.TrimEnd('\')
+$root = [IO.Path]::GetFullPath((Resolve-Path -LiteralPath $AppDir).ProviderPath).TrimEnd('\')
 $manifest = Join-Path $root 'package-files.json'
 $exe = Join-Path $root 'YouTubeDownloader.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Application executable missing' }

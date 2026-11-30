@@ -60,6 +60,12 @@ class ReleaseFixes(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == 'win32', 'Windows portable uninstaller')
     def test_portable_uninstall_preserves_user_files(self):
+        import ctypes
+        self.folder = self.folder / 'Portable installation with spaces'
+        self.folder.mkdir()
+        short_path = ctypes.create_unicode_buffer(32768)
+        self.assertTrue(ctypes.windll.kernel32.GetShortPathNameW(
+            str(self.folder), short_path, len(short_path)))
         internal = self.folder / '_internal'
         internal.mkdir()
         (self.folder / 'YouTubeDownloader.exe').touch()
@@ -69,7 +75,7 @@ class ReleaseFixes(unittest.TestCase):
             path.write_bytes(b'media')
         subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
                         '-File', gui.resource_path('uninstall_portable.ps1'),
-                        '-AppDir', str(self.folder), '-ParentId', '2147483647'], check=True)
+                        '-AppDir', short_path.value, '-ParentId', '2147483647'], check=True)
         self.assertFalse((internal / 'runtime.dll').exists())
         self.assertFalse((self.folder / 'YouTubeDownloader.exe').exists())
         self.assertEqual((self.folder / 'video.mp4').read_bytes(), b'media')
