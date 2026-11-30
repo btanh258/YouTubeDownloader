@@ -5,14 +5,12 @@
                 "content.js"
             ],
             "matches": [
-                "*://*.youtube.com/watch*",
-                "*://*.youtube.com/shorts/*",
-                "*://*.youtube.com/live/*"
+                "*://*.youtube.com/*"
             ]
         }
     ],
     "description": "Them nut TAI VIDEO tren YouTube, mo app qua Custom Protocol ytdl://",
     "manifest_version": 3,
     "name": "YT Downloader",
-    "version": "2.4"
+    "version": "2.4.1"
 }

@@ -2,7 +2,7 @@
 #
 # Vi PyInstaller chi build duoc cho dung he dieu hanh no dang chay, nen
 # khong the build exe Windows tren may Linux - workflow nay lam viec do:
-# moi lan push tag vX.Y.Z (vd v2.4.0), hoac bam Run workflow o tab Actions,
+# moi lan push tag vX.Y.Z (vd v2.4.1), hoac bam Run workflow o tab Actions,
 # GitHub se build tren windows-latest roi gan 2 file vao release cua tag do:
 # file zip chua thu muc app (cho tinh nang tu cap nhat trong app),
 # bo cai dat Inno Setup (cho nguoi moi tai ve, chay la xong).
@@ -15,14 +15,15 @@ name: Build exe
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*.*.*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag cua release can gan file (vd v2.4.0)'
+        description: 'Tag cua release can gan file (vd v2.4.1)'
         required: true
-        default: 'v2.4.0'
+        default: 'v2.4.1'
 
 permissions:
   contents: write
@@ -33,6 +34,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Cai Python 3.11
         uses: actions/setup-python@v5
@@ -44,7 +47,24 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install yt-dlp pyinstaller
 
-      - name: Build exe
+      - name: Verify release version
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          $ver = python app/youtube_gui.py --version
+          if ($LASTEXITCODE -ne 0 -or $ver -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid app version' }
+          $tag = "v$ver"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag mismatch' }
+          if ($env:REQUESTED_TAG -and $env:REQUESTED_TAG -ne $tag) { throw 'Requested version mismatch' }
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+
+      - name: Run regression tests
+        run: |
+          python -m unittest discover -s tests -v
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node tests/extension-navigation.cjs
+
+      - name: Package Windows app
         run: python -m PyInstaller --noconfirm --clean YouTubeDownloader.spec
 
       - name: Kiem tra exe
@@ -55,7 +75,7 @@ jobs:
       - name: Dong goi zip
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $tag = $env:GITHUB_REF_NAME } else { $tag = '${{ inputs.tag }}' }
+          $tag = $env:RELEASE_TAG
           Compress-Archive -Path 'dist\YouTubeDownloader','README.md' -DestinationPath "YouTubeDownloader-$tag.zip" -Force
           Get-Item "YouTubeDownloader-$tag.zip" | Select-Object Length, FullName
 
@@ -65,7 +85,7 @@ jobs:
       - name: Build bo cai dat (Inno Setup)
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $tag = $env:GITHUB_REF_NAME } else { $tag = '${{ inputs.tag }}' }
+          $tag = $env:RELEASE_TAG
           $ver = $tag -replace '^v',''
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$ver" YouTubeDownloader.iss
           Get-Item "Output\YouTubeDownloader-Setup-$ver.exe" | Select-Object Length, FullName
@@ -73,13 +93,29 @@ jobs:
       - name: Kiem tra bo cai dat
         shell: pwsh
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') { $tag = $env:GITHUB_REF_NAME } else { $tag = '${{ inputs.tag }}' }
+          $tag = $env:RELEASE_TAG
           $ver = $tag -replace '^v',''
-          Start-Process -FilePath "Output\YouTubeDownloader-Setup-$ver.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait
-          Get-Item "$env:LOCALAPPDATA\YouTubeDownloader\YouTubeDownloader.exe" | Select-Object Length, FullName
-          & "$env:LOCALAPPDATA\YouTubeDownloader\YouTubeDownloader.exe" --version
+          $appDir = Join-Path $env:LOCALAPPDATA 'YouTubeDownloader'
+          $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          function Run-Checked($exe, $arguments) {
+            $process = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "$exe exited with $($process.ExitCode)" }
+          }
+          # Exercise the actual 2.4.0 uninstall log, including its recursive delete rule.
+          $oldSetup = Join-Path $env:RUNNER_TEMP 'YouTubeDownloader-Setup-2.4.0.exe'
+          Invoke-WebRequest 'https://github.com/btanh258/YouTubeDownloader/releases/download/v2.4.0/YouTubeDownloader-Setup-2.4.0.exe' -OutFile $oldSetup
+          Run-Checked $oldSetup $silent
+          $media = Join-Path $appDir 'downloads\keep.mp4'
+          New-Item (Split-Path $media) -ItemType Directory -Force | Out-Null
+          Set-Content -LiteralPath $media -Value 'user video'
+          Run-Checked "Output\YouTubeDownloader-Setup-$ver.exe" $silent
+          Run-Checked "$appDir\YouTubeDownloader.exe" @('--version')
+          Run-Checked "$appDir\unins000.exe" $silent
+          if ((Get-Content -LiteralPath $media) -ne 'user video') { throw 'User video lost' }
+          if (Test-Path "$appDir\YouTubeDownloader.exe") { throw 'App was not uninstalled' }
 
       - name: Gan zip + bo cai dat vao release
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}

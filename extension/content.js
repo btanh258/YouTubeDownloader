@@ -1,13 +1,24 @@
-setInterval(() => {
-    if (!window.location.href.includes("watch") && !window.location.href.includes("/shorts/") && !window.location.href.includes("/live/")) return;
-    if (document.getElementById("btn-yt-dl-custom")) return;
+function syncDownloadButton() {
+    const path = window.location.pathname;
+    const existing = document.getElementById("btn-yt-dl-custom");
+    if (path !== "/watch" && !path.startsWith("/shorts/") && !path.startsWith("/live/")) {
+        existing?.remove();
+        return;
+    }
 
     // Quét nhiều lớp container khác nhau của YouTube
     let container = document.querySelector("#top-level-buttons-computed") ||
                     document.querySelector("#actions-inner") ||
                     document.querySelector("#top-row.ytd-watch-metadata #actions");
 
+    if (path.startsWith("/shorts/")) {
+        container = document.querySelector("ytd-reel-video-renderer[is-active] #actions") || container;
+    }
     if (!container) return;
+    if (existing) {
+        if (existing.parentElement !== container) container.prepend(existing);
+        return;
+    }
 
     let btn = document.createElement("button");
     btn.id = "btn-yt-dl-custom";
@@ -55,4 +66,8 @@ setInterval(() => {
     };
 
     container.prepend(btn); // Chèn nút lên đầu cụm Like/Share
-}, 2000);
+}
+document.addEventListener("yt-navigate-finish", syncDownloadButton);
+syncDownloadButton();
+// The action bar can be attached or replaced after navigation finishes.
+setInterval(syncDownloadButton, 2000);

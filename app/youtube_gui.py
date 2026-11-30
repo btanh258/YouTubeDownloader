@@ -48,17 +48,10 @@ def parse_launch_url(arg):
         url = urllib.parse.unquote(url)
     return url.strip()
 
-VERSION = "2.4.0"
+VERSION = "2.4.1"
 APP_NAME = "YouTubeDownloader"
 GITHUB_REPO = "btanh258/YouTubeDownloader"
 RELEASES_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
-# Tu 2.3.0 app dong goi onedir (thu muc app) chu khong phai onefile nua,
-# nen file cap nhat la file zip chua thu muc app, vd YouTubeDownloader-v2.3.0.zip
-UPDATE_ASSET_PREFIX = "youtubedownloader-v"
-# File du lieu cua app (config, FFmpeg, log, danh dau portable) - khi cap
-# nhat / cai dat thi mang theo sang thu muc moi, khong de mat.
-APP_DATA_FILES = ("config.json", "ffmpeg.exe", "ffprobe.exe",
-                  "YouTubeDownloader.log", "YouTubeDownloader.portable")
 
 
 def is_frozen():
@@ -85,21 +78,9 @@ def install_dir():
 
 
 def data_dir():
-    """Noi luu config + FFmpeg + extension (CHI 1 NOI DUY NHAT).
-    Chay exe: thu muc cai dat neu exe da o do, hoac neu da co ban cai trong
-    thu muc cai dat thi dung chung noi do (ke ca khi dang chay ban portable
-    o cho khac) de khoi bi trung lap du lieu 2 noi (vd extension vua co
-    ben canh exe vua co trong AppData). Chi khi chua co ban cai nao thi
-    moi luu ben canh exe (portable that su).
-    Chay .py: thu muc source."""
+    """Keep runtime data alongside the active copy, including portable builds."""
     if is_frozen():
-        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-        inst = install_dir()
-        if os.path.isfile(os.path.join(inst, "YouTubeDownloader.exe")):
-            return inst
-        if os.path.normcase(exe_dir) == os.path.normcase(inst):
-            return inst
-        return exe_dir
+        return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.abspath(__file__))
 
 
@@ -117,16 +98,6 @@ def _exe_version(exe_path):
         return ""
 
 
-def is_onefile_build():
-    """True neu exe dang chay la ban onefile (cau cu): DLL nam trong _MEIPASS
-    o %TEMP%, khong co thu muc _internal canh exe. Ban onedir thi co
-    _internal canh exe. Chay .py thi False."""
-    if not is_frozen():
-        return False
-    exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-    return not os.path.isdir(os.path.join(exe_dir, "_internal"))
-
-
 def _is_app_folder(folder):
     """Thu muc co phai thu muc app (onedir) khong: ten dung 'YouTubeDownloader'
     va co file exe + thu muc _internal. Dung de tranh copy / doi nham ca thu
@@ -140,32 +111,32 @@ def _is_app_folder(folder):
 
 
 def _install_app_folder(src_dir, dst_dir):
-    """Copy ca thu muc app tu src_dir sang dst_dir (xoa sach dst truoc).
-    Cac file du lieu cua app dang co trong dst (config, FFmpeg, log...) duoc
-    giu lai: chuyen tam ra cho khac truoc, copy xong thi tra ve neu thu muc
-    moi chua co."""
-    tmp = None
-    try:
-        tmp = tempfile.mkdtemp(prefix="ytdl-data-")
-        for name in APP_DATA_FILES:
-            p = os.path.join(dst_dir, name)
-            if os.path.isfile(p):
-                shutil.move(p, os.path.join(tmp, name))
-    except Exception:
-        pass
-    if os.path.isdir(dst_dir):
-        shutil.rmtree(dst_dir, ignore_errors=True)
-    shutil.copytree(src_dir, dst_dir)
-    if tmp:
-        for name in APP_DATA_FILES:
-            p = os.path.join(dst_dir, name)
-            q = os.path.join(tmp, name)
-            if not os.path.exists(p) and os.path.isfile(q):
-                try:
-                    shutil.move(q, p)
-                except Exception:
-                    pass
-        shutil.rmtree(tmp, ignore_errors=True)
+    """Install only files shipped by this build, leaving existing user data in place."""
+    from pathlib import Path
+    source, target = Path(src_dir), Path(dst_dir)
+    manifest = "package-files.json"
+    with (source / manifest).open(encoding="utf-8") as f:
+        paths = json.load(f)
+    for rel in [*paths, manifest, "YouTubeDownloader.exe"]:
+        item = Path(rel)
+        if item.is_absolute() or ".." in item.parts:
+            raise ValueError("Invalid package path")
+        dest = target / item
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as staged:
+            temp = staged.name
+        try:
+            shutil.copy2(source / item, temp)
+            os.replace(temp, dest)
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
+
+
+def inno_uninstaller(folder):
+    from pathlib import Path
+    return next((p for p in sorted(Path(folder).glob("unins[0-9][0-9][0-9].exe"))
+                 if p.with_suffix(".dat").is_file()), None)
 
 
 def maybe_install_and_relaunch():
@@ -180,7 +151,7 @@ def maybe_install_and_relaunch():
         return False
     installed = os.path.join(install_dir(), "YouTubeDownloader.exe")
     current = os.path.abspath(sys.executable)
-    if os.path.normcase(current) == os.path.normcase(installed):
+    if os.path.normcase(current) == os.path.normcase(installed) or inno_uninstaller(os.path.dirname(current)):
         return False
     exe_dir = os.path.dirname(current)
     marker = os.path.join(exe_dir, "YouTubeDownloader.portable")
@@ -197,39 +168,6 @@ def maybe_install_and_relaunch():
                 return True
             except Exception:
                 pass
-    # Chi cai dat khi exe dang chay trong thu muc app dung ten, hoac la ban
-    # onefile (cau cu). Neu nguoi dung giai nen zip le ra cho khac (exe
-    # onedir nam thang trong Downloads) thi copy ca thu muc do se copy nham
-    # file cua nguoi dung.
-    if _is_app_folder(exe_dir):
-        try:
-            os.makedirs(install_dir(), exist_ok=True)
-            _install_app_folder(exe_dir, install_dir())
-            copy_bundled_extension()
-            register_protocol(installed)
-            create_desktop_shortcut(installed)
-        except Exception:
-            return False
-    elif is_onefile_build():
-        # Ban onefile (cau cu): chi copy 1 file exe nhu cu
-        try:
-            os.makedirs(install_dir(), exist_ok=True)
-            shutil.copy2(current, installed)
-            copy_bundled_extension()
-            register_protocol(installed)
-            create_desktop_shortcut(installed)
-        except Exception:
-            return False
-    else:
-        try:
-            import ctypes as _ct0
-            _ct0.windll.user32.MessageBoxW(
-                None,
-                "Không cài đặt được: file exe không nằm trong thư mục app 'YouTubeDownloader'.\n\nHãy giải nén file zip ra thư mục YouTubeDownloader rồi chạy file exe trong đó.",
-                "Cài đặt YouTube Downloader", 0x10)
-        except Exception:
-            pass
-        return False
     try:
         import ctypes as _ct
         ans = _ct.windll.user32.MessageBoxW(
@@ -249,6 +187,22 @@ def maybe_install_and_relaunch():
         except Exception:
             pass
         register_protocol(current)
+        return False
+    try:
+        if os.path.isfile(installed):
+            # Setup must update its own uninstall log along with the application.
+            webbrowser.open(f"https://github.com/{GITHUB_REPO}/releases/tag/v{VERSION}")
+            messagebox.showinfo("Cài đặt", "Hãy chạy bộ Setup của bản này để nâng cấp bản đã cài.")
+            return False
+        if _is_app_folder(exe_dir):
+            _install_app_folder(exe_dir, install_dir())
+        else:
+            messagebox.showerror("Cài đặt", "Hãy giải nén toàn bộ ZIP hoặc chạy bộ Setup từ Releases.")
+            return False
+        register_protocol(installed)
+        create_desktop_shortcut(installed)
+    except (OSError, ValueError) as e:
+        messagebox.showerror("Cài đặt", str(e))
         return False
     # Mo thang ban vua cai, khong chay thu truoc: file vua copy la file goc
     # tu release (da duoc build + chay thu tren Actions), chay thu o day chi
@@ -464,29 +418,13 @@ def fetch_latest_release(timeout=8):
 
 
 def pick_update_asset(release):
-    """Tra ve dict asset {url, size, digest} cua file zip cap nhat, hoac None.
-    File cap nhat tu 2.3.0 la zip chua thu muc app, vd YouTubeDownloader-v2.3.0.zip.
-    digest cua GitHub co dang 'sha256:<hex>' - dung de kiem tra file tai ve
-    co day du / nguyen ven khong truoc khi thay ban cu."""
-    if not isinstance(release, dict):
+    tag = release.get("tag", "")
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
         return None
-    fallback = None
-    for a in release.get("assets") or []:
-        url = a.get("url") or ""
-        name = (a.get("name") or "").lower()
-        if name.startswith(UPDATE_ASSET_PREFIX) and name.endswith(".zip"):
-            return a
-        if fallback is None and name.endswith(".zip") and not name.startswith("source code"):
-            fallback = a
-    return fallback
+    name = f"YouTubeDownloader-Setup-{tag[1:]}.exe"
+    return next((a for a in release.get("assets", []) if a.get("name") == name), None)
 
 
-# Da bo verify_exe / verify_exe_retry (2.3.2): chung chay thu file exe vua
-# tai ve de "kiem tra", nhung chinh viec chay thu file moi do moi de
-# Defender hien hop thoai loi DLL (file vua ghi xuong dia, Defender dang
-# quet). Kiem tra SHA-256 + kich thuoc da du de biet file day du / dung
-# file goc tren Releases (da duoc Actions chay thu --version khi build).
-# _exe_version van giu lai de so sanh version ban da cai.
 def file_sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -538,93 +476,6 @@ def download_asset(url, destination, progress=None):
     except Exception:
         return None
     return destination
-
-
-def extract_update_zip(zip_path, dest_dir):
-    """Giai nen file zip cap nhat vao dest_dir, tra ve duong dan thu muc app
-    moi (dest_dir/YouTubeDownloader) hoac None neu zip loi / thieu exe."""
-    try:
-        if os.path.isdir(dest_dir):
-            shutil.rmtree(dest_dir, ignore_errors=True)
-        os.makedirs(dest_dir, exist_ok=True)
-        with zipfile.ZipFile(zip_path, "r") as z:
-            z.extractall(dest_dir)
-        app_dir = os.path.join(dest_dir, APP_NAME)
-        if not os.path.isfile(os.path.join(app_dir, "YouTubeDownloader.exe")):
-            return None
-        return app_dir
-    except Exception:
-        return None
-
-
-def migrate_app_data(src_dir, dst_dir):
-    """Mang cac file du lieu cua app (config, FFmpeg, log...) tu thu muc cu
-    sang thu muc moi, chi copy nhung file thu muc moi chua co."""
-    for name in APP_DATA_FILES:
-        s = os.path.join(src_dir, name)
-        d = os.path.join(dst_dir, name)
-        if os.path.isfile(s) and not os.path.exists(d):
-            try:
-                shutil.copy2(s, d)
-            except Exception:
-                pass
-
-
-_UPDATE_SCRIPT = r"""@echo off
-setlocal
-set "OLD={old_dir}"
-set "NEW={new_dir}"
-set "BAK={old_dir}.old"
-set "EXE={old_dir}\YouTubeDownloader.exe"
-rem Doi app thoat han (tien trinh cu bien mat) roi moi doi thu muc,
-rem vi Windows khoa file exe dang chay. Neu app van chua thoat sau
-rem 60 giay thi cu thu doi (that bai thi exe cu van chay binh thuong).
-set /a wtry=0
-:wait
-set /a wtry+=1
-tasklist /FI "IMAGENAME eq YouTubeDownloader.exe" 2>nul | find /I "YouTubeDownloader.exe" >nul
-if errorlevel 1 goto gone
-if %wtry% GEQ 60 goto gone
-ping -n 2 127.0.0.1 >nul
-goto wait
-:gone
-if exist "%BAK%" rmdir /s /q "%BAK%" >nul 2>&1
-ren "%OLD%" "YouTubeDownloader.old" >nul 2>&1
-move /y "%NEW%" "%OLD%" >nul 2>&1
-start "" "%EXE%"
-del "%~f0" >nul 2>&1
-exit /b 0
-"""
-
-
-def apply_update(new_dir, current_exe):
-    """Viet file .bat doi thu muc app cu bang thu muc app moi sau khi app
-    thoat, roi chay ban moi. Tra ve duong dan file .bat hoac None.
-    Caller phai thoat app ngay sau do. Thu muc cu duoc doi ten thanh
-    '<thu muc>.old' de phong ban moi loi, app mo len duoc se tu xoa."""
-    if not os.path.isdir(new_dir):
-        return None
-    old_dir = os.path.dirname(os.path.abspath(current_exe))
-    # Thu muc cu phai la thu muc app dung ten, hoac la thu muc cai dat co dinh
-    # (truong hop ban onefile cu cap nhat len onedir). Cac thu muc khac
-    # (vd Downloads) thi khong doi, de tranh xoa nham file nguoi dung.
-    if (not _is_app_folder(old_dir)
-            and os.path.normcase(old_dir) != os.path.normcase(install_dir())):
-        return None
-    try:
-        helper = os.path.join(tempfile.gettempdir(), "ytdl_update.bat")
-        with open(helper, "w", encoding="utf-8", newline="\r\n") as f:
-            f.write(_UPDATE_SCRIPT.format(old_dir=old_dir,
-                                          new_dir=os.path.abspath(new_dir)))
-        flags = 0
-        for n in ("CREATE_NO_WINDOW", "CREATE_NEW_PROCESS_GROUP"):
-            flags |= getattr(subprocess, n, 0)
-        subprocess.Popen(["cmd", "/c", helper], creationflags=flags,
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, close_fds=True)
-        return helper
-    except Exception:
-        return None
 
 
 # ==========================================
@@ -979,7 +830,7 @@ class YouTubeDownloaderApp:
         self.uninstall_label = tk.Label(bottom_frame, text="🗑 Gỡ cài đặt", font=("Segoe UI", 8, "underline"),
                                         bg=self.bg_color, fg="#888888", cursor="hand2")
         self.uninstall_label.pack(side=tk.RIGHT)
-        self.uninstall_label.bind("<Button-1>", lambda e: self.uninstall_app())
+        self.uninstall_label.bind("<Button-1>", lambda e: self.uninstall_app(self.root))
 
         # Auto fetch nếu có link từ Chrome
         if initial_url:
@@ -1134,16 +985,12 @@ class YouTubeDownloaderApp:
         # CHỈ làm sạch link nếu người dùng KHÔNG tick chọn tải Playlist
         if not self.is_playlist_var.get() and "watch?v=" in url and "&" in url:
             url = url.split("&")[0]
-            # Cập nhật lại thanh địa chỉ cho gọn gàng
-            self.url_entry.delete(0, tk.END)
-            self.url_entry.insert(0, url)
 
         self.status_label.config(text="Đang phân tích video...", fg="#D83B01")
         self.check_btn.set_state(tk.DISABLED)
-        threading.Thread(target=self.fetch_info, args=(url,), daemon=True).start()
+        threading.Thread(target=self.fetch_info, args=(url, self.is_playlist_var.get()), daemon=True).start()
 
-    def fetch_info(self, url):
-        is_playlist = self.is_playlist_var.get()
+    def fetch_info(self, url, is_playlist):
         ydl_opts = {
             'quiet': True,
             # Playlist: quet nhe (extract_flat) lay ten + so luong, khong tai sau tung video
@@ -1219,7 +1066,7 @@ class YouTubeDownloaderApp:
         self.progress['value'] = 0
         self.percent_label.config(text="0%")
         self.downloaded_file = None 
-        threading.Thread(target=self.download_video, args=(url, choice), daemon=True).start()
+        threading.Thread(target=self.download_video, args=(url, choice, self.save_dir.get(), self.is_playlist_var.get()), daemon=True).start()
 
     def my_hook(self, d):
         if d['status'] == 'downloading':
@@ -1252,7 +1099,7 @@ class YouTubeDownloaderApp:
         self.progress['value'] = percent
         self.percent_label.config(text=f"{percent}%")
 
-    def download_video(self, url, choice):
+    def download_video(self, url, choice, save_path, is_playlist):
         # FFmpeg can cho gop video+audio va xuat MP3: thieu thi tu tai truoc,
         # khong de yt-dlp tai xong ca video roi moi bao loi o buoc gop.
         try:
@@ -1263,13 +1110,16 @@ class YouTubeDownloaderApp:
             self.root.after(0, self.download_btn.set_state, tk.NORMAL)
             self.root.after(0, self.status_label.config, {"text": "Thiếu FFmpeg, chưa tải video.", "fg": "#C42B1C"})
             return
-        save_path = self.save_dir.get()
-        os.makedirs(save_path, exist_ok=True)
+        try:
+            os.makedirs(save_path, exist_ok=True)
+        except OSError as e:
+            self.root.after(0, messagebox.showerror, "Thư mục lưu", f"Không thể dùng thư mục {save_path}\n{e}")
+            self.root.after(0, self.status_label.config, {"text": "Hãy chọn lại thư mục lưu.", "fg": "#C42B1C"})
+            self.root.after(0, self.download_btn.set_state, tk.NORMAL)
+            return
 
         # Thu muc chua FFmpeg: thu muc cai dat (exe) hoac thu muc source (.py)
         current_dir = self.app_dir
-        
-        is_playlist = self.is_playlist_var.get()
         
         # Logic đường dẫn thông minh cho Playlist
         if is_playlist:
@@ -1402,7 +1252,8 @@ class YouTubeDownloaderApp:
         except Exception:
             pass
 
-    def uninstall_app(self):
+    @staticmethod
+    def uninstall_app(root):
         """Go sach app khoi may: xoa thu muc cai dat, protocol ytdl://, shortcut.
         App phai thoat truoc thi file .bat moi xoa duoc file exe dang chay."""
         if not is_frozen():
@@ -1421,71 +1272,26 @@ class YouTubeDownloaderApp:
             return
         exe_path = os.path.abspath(sys.executable)
         exe_dir = os.path.dirname(exe_path)
-        is_installed = os.path.normcase(exe_dir) == os.path.normcase(install_dir())
-        if is_installed:
-            what = "Thư mục cài đặt (thư mục app, gồm exe, DLL, FFmpeg, extension, config, log)"
-            cleanup = 'rmdir /s /q "%DIR%" >nul 2>&1\r\n'
-        elif _is_app_folder(exe_dir):
-            # Portable onedir: exe nam trong thu muc app dung ten thi xoa ca
-            # thu muc app do (chi chua file cua app)
-            what = f"Thư mục app đang chạy ({exe_dir})"
-            cleanup = 'rmdir /s /q "%DIR%" >nul 2>&1\r\n'
-        else:
-            # Portable: exe nam le trong thu muc chung (vd Downloads) nen CHI
-            # duoc xoa file exe + cac file cua app trong thu muc do, tuyet
-            # doi khong xoa ca thu muc (se xoa nham file cua nguoi dung)
-            what = f"File exe đang chạy ({exe_path}) và các file của app bên cạnh nó (FFmpeg, extension, config, log)"
-            cleanup = ('del "%DIR%\\config.json" >nul 2>&1\r\n'
-                       'del "%DIR%\\ffmpeg.exe" >nul 2>&1\r\n'
-                       'del "%DIR%\\ffprobe.exe" >nul 2>&1\r\n'
-                       'del "%DIR%\\ffplay.exe" >nul 2>&1\r\n'
-                       'del "%DIR%\\.ffmpeg-download.zip" >nul 2>&1\r\n'
-                       'del "%DIR%\\YouTubeDownloader.log" >nul 2>&1\r\n'
-                       'del "%DIR%\\YouTubeDownloader.portable" >nul 2>&1\r\n'
-                       'rmdir /s /q "%DIR%\\extension" >nul 2>&1\r\n')
-        if not messagebox.askyesno("Gỡ cài đặt",
-                "Gỡ sạch YouTube Downloader khỏi máy?\n\nSẽ xóa:\n- " + what + "\n- Đăng ký protocol ytdl://\n- Shortcut trên Desktop\n\nVideo đã tải sẽ KHÔNG bị xóa.\n\nLưu ý: extension trên Chrome sẽ báo lỗi vì thư mục đã bị xóa,\nbạn bấm Remove trên chrome://extensions để gỡ nốt."):
-            return
-        bat = os.path.join(tempfile.gettempdir(), "ytdl_uninstall.bat")
-        script = ("@echo off\r\nsetlocal\r\n"
-                  f'set "DIR={exe_dir}"\r\n'
-                  f'set "EXE={exe_path}"\r\n'
-                  "set /a tries=0\r\n:retry\r\nset /a tries+=1\r\n"
-                  'del "%EXE%" >nul 2>&1\r\n'
-                  'if exist "%EXE%" (\r\n'
-                  "if %tries% GEQ 60 goto cleanup\r\n"
-                  "ping -n 2 127.0.0.1 >nul\r\n goto retry\r\n)\r\n"
-                  ":cleanup\r\n"
-                  'reg delete "HKCU\\Software\\Classes\\ytdl" /f >nul 2>&1\r\n'
-                  'del "%USERPROFILE%\\Desktop\\YouTube Downloader.lnk" >nul 2>&1\r\n'
-                  + cleanup +
-                  '(goto) 2>nul & del "%~f0"\r\n')
+        uninstaller = inno_uninstaller(exe_dir)
         try:
-            with open(bat, "w", encoding="utf-8", newline="") as f:
-                f.write(script)
-            subprocess.Popen(["cmd", "/c", bat],
-                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except Exception as e:
-            messagebox.showerror("Lỗi", f"Không tạo được trình gỡ cài đặt: {e}")
+            if uninstaller:
+                subprocess.Popen([str(uninstaller)], cwd=tempfile.gettempdir())
+            else:
+                if not messagebox.askyesno("Gỡ cài đặt",
+                        "Gỡ các tệp của YouTube Downloader? Video và các tệp riêng sẽ được giữ lại."):
+                    return
+                subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                                  "-File", resource_path("uninstall_portable.ps1"),
+                                  "-AppDir", exe_dir, "-ParentId", str(os.getpid())],
+                                 cwd=tempfile.gettempdir(),
+                                 creationflags=subprocess.CREATE_NO_WINDOW)
+        except OSError as e:
+            messagebox.showerror("Gỡ cài đặt", str(e))
             return
-        self.root.destroy()
+        root.destroy()
 
     def sync_extension_on_startup(self):
         try:
-            # Xoa thu muc extension thua ben canh file exe neu du lieu cua app
-            # da chuyen ve thu muc cai dat (chi giu 1 ban duy nhat). Chi xoa
-            # khi do dung la thu muc extension cua app (co manifest.json +
-            # content.js), khong dong vao thu muc khac.
-            try:
-                _exe_dir = os.path.dirname(os.path.abspath(sys.executable))
-                _dup = os.path.join(_exe_dir, "extension")
-                if (is_frozen()
-                        and os.path.normcase(self.app_dir) != os.path.normcase(_exe_dir)
-                        and os.path.isfile(os.path.join(_dup, "manifest.json"))
-                        and os.path.isfile(os.path.join(_dup, "content.js"))):
-                    shutil.rmtree(_dup, ignore_errors=True)
-            except Exception:
-                pass
             bundled_ver = extension_manifest_version(bundled_extension_dir())
             installed_ver = extension_manifest_version(installed_extension_dir())
             if bundled_ver and bundled_ver != installed_ver:
@@ -1588,30 +1394,15 @@ class YouTubeDownloaderApp:
             self.root.after(0, self.update_btn.set_state, tk.NORMAL)
             return
         if not is_newer(release.get("tag", ""), VERSION):
-            # Ban dang dung da la moi nhat, NHUNG neu dang chay ban onefile
-            # (cau cu, hay loi DLL) ma release co file zip dong goi onedir
-            # thi van de nghi chuyen sang dang onedir de het loi DLL.
-            # (Can cho ban cau noi 2.3.1 onefile: ban 2.2.x cap nhat len exe
-            # cau noi roi bam cap nhat them 1 lan nua de chuyen sang onedir.)
-            if is_onefile_build() and pick_update_asset(release):
-                self.root.after(0, self.prompt_app_update, release)
-            else:
-                self.root.after(0, self.status_label.config, {"text": f"Đã là bản mới nhất ({VERSION}).", "fg": "#107C10"})
-                self.root.after(0, self.update_btn.set_state, tk.NORMAL)
+            self.root.after(0, self.status_label.config, {"text": f"Đã là bản mới nhất ({VERSION}).", "fg": "#107C10"})
+            self.root.after(0, self.update_btn.set_state, tk.NORMAL)
             return
         self.root.after(0, self.prompt_app_update, release)
 
     def prompt_app_update(self, release):
         tag = release.get("tag", "")
         notes = (release.get("notes") or "")[:300]
-        if not is_newer(tag, VERSION):
-            # Chuyen dang dong goi: cung version, chi doi tu onefile sang onedir
-            if not messagebox.askyesno("Đổi dạng đóng gói",
-                    "Bạn đang dùng bản đóng gói cũ (1 file exe), bản này hay bị lỗi DLL sau khi cập nhật.\n\nCó bản đóng gói mới (thư mục app) giúp hết lỗi này. Chuyển sang bản mới ngay? App sẽ tự mở lại bản mới, extension cũng được cập nhật theo (nhớ bấm Reload extension trên chrome://extensions)."):
-                self.status_label.config(text="Đã hủy cập nhật.", fg="#666666")
-                self.update_btn.set_state(tk.NORMAL)
-                return
-        elif not messagebox.askyesno("Có bản mới", f"Có bản {tag} (bạn đang dùng {VERSION}).\n\n{notes}\n\nTải và cài đặt ngay? App sẽ tự mở lại bản mới, extension cũng được cập nhật theo (nhớ bấm Reload extension trên chrome://extensions)."):
+        if not messagebox.askyesno("Có bản mới", f"Có bản {tag} (bạn đang dùng {VERSION}).\n\n{notes}\n\nTải và mở bộ cập nhật?"):
             self.status_label.config(text="Đã hủy cập nhật.", fg="#666666")
             self.update_btn.set_state(tk.NORMAL)
             return
@@ -1619,71 +1410,44 @@ class YouTubeDownloaderApp:
         threading.Thread(target=self.run_app_update_download, args=(release,), daemon=True).start()
 
     def run_app_update_download(self, release):
-        asset = pick_update_asset(release)
-        if not asset or not asset.get("url"):
-            self.root.after(0, messagebox.showerror, "Lỗi", "Release mới không có file zip cập nhật để tải.")
-            self.root.after(0, self.update_btn.set_state, tk.NORMAL)
-            return
-        url = asset["url"]
-        new_zip = os.path.join(tempfile.gettempdir(), "YouTubeDownloader-new.zip")
-        def _prog(done, total):
-            if total > 0:
-                pct = int(done * 100 / total)
-                self.root.after(0, self.update_progress, pct)
-                self.root.after(0, self.status_label.config, {"text": f"Đang tải bản mới... {pct}% ({done // 1048576} / {total // 1048576} MB)", "fg": "#D83B01"})
-        got = download_asset(url, new_zip, progress=_prog)
-        if not got or os.path.getsize(got) < 1_000_000:
-            self.root.after(0, messagebox.showerror, "Lỗi", "Tải bản mới thất bại (file lỗi / mạng ngắt). Hãy thử lại. Bản cũ vẫn giữ nguyên.")
-            self.root.after(0, self.update_btn.set_state, tk.NORMAL)
-            return
-        # Kiem tra nguyen ven truoc khi thay ban cu: file tai ve ma thieu byte
-        # thi ban moi se loi va khong mo duoc nua.
-        expect_size = asset.get("size") or 0
-        expect_digest = (asset.get("digest") or "").removeprefix("sha256:")
-        bad = False
-        if expect_size and os.path.getsize(got) != expect_size:
-            bad = True
-        if expect_digest:
-            try:
-                if file_sha256(got) != expect_digest:
-                    bad = True
-            except Exception:
-                bad = True
-        if bad:
-            try:
-                os.remove(got)
-            except Exception:
-                pass
-            self.root.after(0, messagebox.showerror, "Lỗi", "File bản mới tải về không đầy đủ (mạng ngắt giữa chừng). Đã hủy cập nhật, bản cũ vẫn giữ nguyên. Hãy bấm cập nhật lại.")
-            self.root.after(0, self.update_btn.set_state, tk.NORMAL)
-            return
-        # Giai nen zip ra thu muc tam. KHONG chay thu exe moi o day nua:
-        # file zip da duoc kiem tra SHA-256 + kich thuoc (du byte, dung file
-        # goc tren Releases, da duoc Actions chay thu --version khi build),
-        # chay thu chi de Defender hien hop thoai loi DLL voi file vua tai
-        # ve - chinh buoc "kiem tra" do moi gay ra loi. Cu the ma doi.
-        new_dir = extract_update_zip(got, os.path.join(tempfile.gettempdir(), "ytdl-update"))
+        folder = None
         try:
-            os.remove(got)
-        except Exception:
-            pass
-        if not new_dir:
-            self.root.after(0, messagebox.showerror, "Lỗi", "Giải nén bản mới thất bại. Đã hủy cập nhật, bản cũ vẫn giữ nguyên.")
+            asset = pick_update_asset(release)
+            if not asset:
+                raise ValueError("Release thiếu bộ Setup đúng phiên bản.")
+            folder = tempfile.mkdtemp(prefix="ytdl-setup-")
+            def progress(done, total):
+                if total:
+                    self.root.after(0, self.update_progress, int(done * 100 / total))
+            setup = download_asset(asset["url"], os.path.join(folder, asset["name"]), progress)
+            if not setup or os.path.getsize(setup) != asset["size"]:
+                raise ValueError("Tệp bộ cài tải về chưa đầy đủ.")
+            digest = asset.get("digest") or ""
+            if not digest.startswith("sha256:") or file_sha256(setup) != digest[7:]:
+                raise ValueError("Không xác minh được SHA-256 của bộ cài.")
+            target = os.path.dirname(os.path.abspath(sys.executable))
+            args = [setup, "/DIR=" + target, "/NORESTART", "/SILENT", "/UPDATE=1", "/SUPPRESSMSGBOXES"]
+            if not inno_uninstaller(target) and os.path.normcase(target) != os.path.normcase(install_dir()):
+                args.append("/PORTABLE=1")
+            env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")
+            subprocess.Popen(args, cwd=folder, env=env)
+        except Exception as e:
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
+            self.root.after(0, messagebox.showerror, "Cập nhật", str(e))
             self.root.after(0, self.update_btn.set_state, tk.NORMAL)
             return
-        # Mang du lieu cua app (config, FFmpeg, log) sang thu muc moi
-        migrate_app_data(self.app_dir, new_dir)
-        current_exe = os.path.abspath(sys.executable)
-        if not apply_update(new_dir, current_exe):
-            self.root.after(0, messagebox.showerror, "Lỗi", "Không khởi động được trình cập nhật. Hãy tải tay file zip ở trang Releases, giải nén rồi chạy file exe trong thư mục YouTubeDownloader.")
-            self.root.after(0, self.update_btn.set_state, tk.NORMAL)
-            return
-        # File .bat se doi thu muc app sau khi app thoat roi mo lai ban moi
         self.root.after(0, self.root.destroy)
+
 
 if __name__ == "__main__":
     if "--version" in sys.argv or "-v" in sys.argv:
         print(VERSION)
+        sys.exit(0)
+    if sys.argv[1:] == ["--uninstall"] and is_frozen():
+        root = tk.Tk()
+        root.withdraw()
+        YouTubeDownloaderApp.uninstall_app(root)
         sys.exit(0)
     # Exe lan dau chay o cho khac: hoi cai dat, cai xong thi mo lai ban da cai
     if maybe_install_and_relaunch():
@@ -1692,19 +1456,6 @@ if __name__ == "__main__":
     if is_frozen():
         try:
             register_protocol(os.path.abspath(sys.executable))
-        except Exception:
-            pass
-    # App mo len duoc nghia la ban moi chay tot: xoa thu muc sao luu .old
-    # (ban truoc doi ten lai khi cap nhat) va file .bak cua ban 2.2.x neu con
-    if is_frozen():
-        try:
-            _parent = os.path.dirname(os.path.dirname(os.path.abspath(sys.executable)))
-            _old = os.path.join(_parent, APP_NAME + ".old")
-            if os.path.isdir(_old):
-                shutil.rmtree(_old, ignore_errors=True)
-            _bak = os.path.abspath(sys.executable) + ".bak"
-            if os.path.exists(_bak):
-                os.remove(_bak)
         except Exception:
             pass
     init_url = parse_launch_url(sys.argv[1]) if len(sys.argv) > 1 else ""

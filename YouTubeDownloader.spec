@@ -9,6 +9,9 @@
 # Chay tren Windows: python -m PyInstaller --noconfirm --clean YouTubeDownloader.spec
 # (xem Build_YouTubeDownloader.bat). Khong build duoc exe Windows tren Linux.
 
+import json
+from pathlib import Path
+
 from PyInstaller.utils.hooks import collect_all
 
 _tmp = collect_all('yt_dlp')
@@ -17,7 +20,7 @@ a = Analysis(
     ['app/youtube_gui.py'],
     pathex=[],
     binaries=_tmp[1],
-    datas=[('extension', 'extension'), ('app/icon_Youtube.ico', '.')] + _tmp[0],
+    datas=[('extension', 'extension'), ('app/uninstall_portable.ps1', '.'), ('app/icon_Youtube.ico', '.')] + _tmp[0],
     hiddenimports=_tmp[2],
     hookspath=[],
     hooksconfig={},
@@ -56,3 +59,8 @@ coll = COLLECT(
     upx_exclude=[],
     name='YouTubeDownloader',
 )
+
+# Track packaged files so portable uninstall can leave user-created files in place.
+package = Path(DISTPATH) / 'YouTubeDownloader'
+files = sorted(p.relative_to(package).as_posix() for p in (package / '_internal').rglob('*') if p.is_file())
+(package / 'package-files.json').write_text(json.dumps(files), encoding='utf-8')

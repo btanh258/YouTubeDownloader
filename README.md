@@ -1,25 +1,14 @@
-# YouTube Downloader 2.2
+# YouTube Downloader 2.4.1
 
-Tải video / playlist YouTube bằng yt-dlp, giao diện Tkinter. Bấm nút
-**TẢI VIDEO** ngay trên trang YouTube, app tự mở lên với link đã điền sẵn.
+Ứng dụng Windows tải video, playlist và MP3 bằng yt-dlp và FFmpeg. Extension thêm nút **TẢI VIDEO** trên YouTube để mở ứng dụng với đường dẫn đang xem.
 
-**Bản 2.2 là bản 1 file exe duy nhất.** Tải `YouTubeDownloader.exe` ở trang
-Releases về, chạy là xong, không cần cài Python, không cần copy thêm file gì.
+## Cài đặt hoặc nâng cấp
 
-## Cài đặt lần đầu (chỉ làm 1 lần)
+1. Mở [GitHub Releases](https://github.com/btanh258/YouTubeDownloader/releases/latest), tải **YouTubeDownloader-Setup-2.4.1.exe** và chạy bộ cài. Nếu đang dùng bản 2.4.0 trở xuống, hãy đóng ứng dụng và nâng cấp bằng bộ Setup lần này để giữ dữ liệu và trình gỡ của Windows.
+2. Mở YouTube Downloader. Khi khởi động, ứng dụng đăng ký liên kết `ytdl://` và kiểm tra FFmpeg. Nếu thiếu FFmpeg, ứng dụng tải về trong lần đầu.
+3. Bấm **🧩 Cài Extension**, mở `chrome://extensions` hoặc `edge://extensions`, bật **Developer mode**, chọn **Load unpacked** rồi dán đường dẫn ứng dụng đã sao chép. Nếu đã cài extension, bấm **Reload**.
 
-1. Tải `YouTubeDownloader.exe` ở
-   [Releases](https://github.com/btanh258/YouTubeDownloader/releases) về,
-   chạy file exe đó.
-2. App hỏi có cài đặt không, bấm **Yes**. App sẽ tự:
-   - Copy chính nó vào `%LOCALAPPDATA%\YouTubeDownloader\YouTubeDownloader.exe`
-     (và tạo shortcut trên Desktop), rồi mở lại bản đã cài.
-   - Đăng ký protocol `ytdl://` trỏ tới bản đã cài (không cần quyền admin).
-   - Copy extension vào `%LOCALAPPDATA%\YouTubeDownloader\extension`.
-   - Tải FFmpeg lần đầu (khoảng 119 MB, chỉ 1 lần) khi cần.
-3. Cài extension: trong app bấm nút 🧩 **Cài Extension**. App đã copy sẵn
-   thư mục extension, chỉ còn 3 bước tay: mở trang `chrome://extensions`,
-   bật Developer mode, bấm Load unpacked rồi chọn đúng thư mục đó.
+Để chạy portable, giải nén toàn bộ **YouTubeDownloader-v2.4.1.zip**, mở EXE trong thư mục **YouTubeDownloader** và chọn **No** khi được hỏi cài đặt. Giữ thư mục `_internal` cạnh EXE.
 
 > **Vì sao extension vẫn cần 1 bước tay?** Chrome không cho app tự cài
 > extension lén trên máy cá nhân. Cách duy nhất để Chrome tự cài + tự cập
@@ -40,10 +29,7 @@ ytdl://https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3DdQw4w9WgXcQ
 
 ## Tự cập nhật (bấm nút 🔄 trong app)
 
-- **App:** nút 🔄 kiểm tra GitHub Releases. Có bản mới thì hỏi, đồng ý là
-  app tải `YouTubeDownloader.exe` mới về, tự thay file exe cũ và mở lại
-  bản mới (dùng file `.bat` trung gian vì Windows không cho ghi đè file exe
-  đang chạy). Bản mới kèm yt-dlp mới và extension mới.
+- Từ 2.4.1, nút 🔄 tải bộ Setup đúng phiên bản, kiểm tra kích thước và SHA-256 rồi chạy nâng cấp tại thư mục hiện tại. Bản portable tiếp tục dùng chế độ portable. Setup mở lại ứng dụng sau khi hoàn tất.
 - **Extension:** exe mới khi mở lên sẽ copy đè extension mới vào thư mục cài
   đặt, rồi nhắc bạn bấm **Reload** extension trên `chrome://extensions`
   (hoặc khởi động lại Chrome). Chrome không tự cập nhật extension nạp tay,
@@ -84,7 +70,7 @@ Build exe trên Windows: chạy `Build_YouTubeDownloader.bat`
 ## Cấu trúc
 
 ```
-YouTubeDownloader.spec     PyInstaller: 1 file exe, kem extension + icon
+YouTubeDownloader.spec     PyInstaller: EXE + _internal + danh sách tệp đóng gói
 Build_YouTubeDownloader.bat  Build exe tren Windows
 .github/workflows/build.yml GitHub Actions: build exe khi push tag vX.Y.Z
 register_protocol.bat      Đăng ký ytdl:// (exe uu tien, khong thi .py)
@@ -101,7 +87,14 @@ extension/
   manifest.json            Manifest MV3 tối giản, không quyền gì cả
 ```
 
-## Thay đổi trong 2.4.0 (so với 2.3.3) — BẢN FINAL (dự kiến)
+## Thay đổi trong 2.4.1
+
+- Gỡ cài đặt giữ lại video và tệp riêng, kể cả khi lưu trong thư mục ứng dụng.
+- Bản portable chỉ cài sau khi người dùng đồng ý. Nâng cấp sử dụng bộ Setup và giữ trình gỡ của Windows.
+- Giữ đường dẫn playlist gốc khi lấy thông tin video. Cho phép chọn lại thư mục lưu nếu tạo thư mục thất bại.
+- Nút tải hoạt động khi chuyển từ trang chủ YouTube sang video và được gỡ khi rời trang video.
+
+## Thay đổi trong 2.4.0 (so với 2.3.3)
 
 - Hộp thoại Cài Extension nay dùng icon của dự án (trước đây là icon
   mặc định của Windows).
