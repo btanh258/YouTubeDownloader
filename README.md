@@ -1,11 +1,11 @@
-# YouTube Downloader 3.0.3
+# YouTube Downloader 3.0.4
 
 Ứng dụng Windows x64 bằng Rust. Dán đường dẫn YouTube hoặc mở ứng dụng qua nút **TẢI VIDEO** trên YouTube. Chọn video MP4 hoặc MP3, chọn thư mục và bấm tải. Có thể chọn giới hạn độ phân giải, tải toàn bộ playlist, xem thông tin trước và hủy lượt tải.
 
 ## Chạy trên Windows
 
-- Với bộ cài, chạy `YouTubeDownloader-Setup-3.0.3.exe`. Khi nâng cấp, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, công cụ media và thư mục extension hiện có.
-- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.0.3.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
+- Với bộ cài, chạy `YouTubeDownloader-Setup-3.0.4.exe`. Khi nâng cấp, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, công cụ media và thư mục extension hiện có.
+- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.0.4.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
 - Khi mở, cửa sổ nằm giữa vùng làm việc của màn hình có con trỏ. Kích thước điều chỉnh theo tỷ lệ hiển thị của Windows. Với màn hình nhỏ, cuộn để xem phần còn lại. Nhấn Esc để bỏ qua hộp xác nhận.
 - Trong **Cài đặt**, sao chép đường dẫn extension. Trên Chrome hoặc Edge, mở trang tiện ích, bật chế độ nhà phát triển, chọn **Load unpacked** rồi dán đường dẫn. Bấm **Reload** nếu trước đó đã nạp cùng thư mục.
 - Mở một video YouTube và bấm **TẢI VIDEO** để chuyển liên kết sang ứng dụng. Khi tải playlist, bật **Tải cả playlist** trước khi bấm tải.
@@ -13,7 +13,7 @@
 
 ## Công cụ xử lý media
 
-Giao diện, cấu hình và việc điều phối tác vụ chạy bằng Rust và egui. Khi xem thông tin video hoặc tải lần đầu, ứng dụng tải yt-dlp và Deno từ GitHub Releases nếu chưa có. Khi tải media, ứng dụng cũng tải FFmpeg và ffprobe từ Gyan nếu cần. Ứng dụng xác minh SHA-256 của các gói tải về và dùng lại các công cụ đã có ở lần sau. Nút cập nhật ứng dụng kiểm tra GitHub Releases và xác minh bộ Setup trước khi chạy.
+Giao diện, cấu hình và việc điều phối tác vụ chạy bằng Rust và egui. Khi xem thông tin video hoặc tải lần đầu, ứng dụng tải yt-dlp và Deno từ GitHub Releases nếu chưa có. Khi tải media, ứng dụng cũng tải FFmpeg và ffprobe từ GitHub Releases của Gyan nếu cần, với gyan.dev làm nguồn dự phòng. Trong khi tải công cụ, ứng dụng hiển thị dung lượng đã tải và cho phép hủy. Ứng dụng xác minh SHA-256 của các gói tải về và dùng lại các công cụ đã có ở lần sau. Nút cập nhật ứng dụng kiểm tra GitHub Releases và xác minh bộ Setup trước khi chạy.
 
 Các thao tác mạng và xử lý media chạy trên luồng nền. Tiến độ yt-dlp cập nhật theo khoảng 300 ms. Giao diện dùng egui và bộ đệm phần mềm của Windows, chỉ vẽ lại khi có sự kiện hoặc đến hạn cập nhật. Windows Job Object quản lý các tiến trình tải và chuyển mã khi hủy tác vụ.
 

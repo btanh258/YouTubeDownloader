@@ -123,13 +123,17 @@ pub fn run(
             .with_context(|| format!("Không thể tạo thư mục {}.", r.folder.display()))?;
     }
     let note = |s: &str| send_note(&notify, s);
-    let (yt, deno) = tools::engine(root, &note)?;
+    let job = tools::Transfer {
+        stop: &stop,
+        note: &note,
+    };
+    let (yt, deno) = tools::engine(root, &job)?;
     if stop.load(Ordering::Relaxed) {
         notify(Event::Cancelled);
         return Ok(());
     }
     if !preview {
-        tools::ffmpeg(root, false, &note)?;
+        tools::ffmpeg(root, false, &job)?;
     }
     if stop.load(Ordering::Relaxed) {
         notify(Event::Cancelled);

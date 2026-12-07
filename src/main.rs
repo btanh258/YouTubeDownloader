@@ -18,7 +18,13 @@ fn app() -> Result<()> {
     let root = exe.parent().context("Thiếu thư mục ứng dụng.")?.to_owned();
     match arg.as_deref() {
         Some("--prepare-tools") => {
-            tools::engine(&root, &|s| println!("{s}"))?;
+            tools::engine(
+                &root,
+                &tools::Transfer {
+                    stop: &Default::default(),
+                    note: &|s| println!("{s}"),
+                },
+            )?;
             return Ok(());
         }
         Some("--register") => {

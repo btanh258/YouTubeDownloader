@@ -151,7 +151,6 @@ pub struct App {
     progress: Option<f32>,
     last: Option<PathBuf>,
     busy: bool,
-    cancellable: bool,
     stop: Arc<AtomicBool>,
     tx: mpsc::Sender<Event>,
     rx: mpsc::Receiver<Event>,
@@ -212,7 +211,6 @@ impl App {
             progress: None,
             last: None,
             busy: false,
-            cancellable: false,
             stop: Default::default(),
             tx,
             rx,
@@ -229,12 +227,14 @@ impl App {
         &mut self,
         ctx: &Context,
         label: &str,
-        work: impl FnOnce(PathBuf, Notify) -> anyhow::Result<()> + Send + 'static,
+        work: impl FnOnce(PathBuf, Arc<AtomicBool>, Notify) -> anyhow::Result<()> + Send + 'static,
     ) {
         if self.busy {
             return;
         }
         self.busy = true;
+        self.stop = Default::default();
+        let stop = self.stop.clone();
         self.progress = None;
         self.report(label.into(), false);
         let tx = self.tx.clone();
@@ -245,8 +245,12 @@ impl App {
             ctx.request_repaint();
         });
         thread::spawn(move || {
-            if let Err(e) = work(root, notify.clone()) {
-                notify(Event::Error(format!("{e:#}")));
+            if let Err(e) = work(root, stop, notify.clone()) {
+                if e.is::<tools::Cancelled>() {
+                    notify(Event::Cancelled);
+                } else {
+                    notify(Event::Error(format!("{e:#}")));
+                }
             }
         });
     }
@@ -267,15 +271,16 @@ impl App {
         };
         self.last = None;
         self.title.clear();
-        self.stop = Default::default();
-        self.cancellable = true;
-        let stop = self.stop.clone();
-        self.begin(ctx, "Đang chuẩn bị…", move |p, n| {
+        self.begin(ctx, "Đang chuẩn bị…", move |p, stop, n| {
             download::run(&p, req, preview, stop, n)
         });
     }
     fn events(&mut self, ctx: &Context) {
         while let Ok(e) = self.rx.try_recv() {
+            if self.stop.load(Ordering::Relaxed) && matches!(e, Event::Note(_) | Event::Percent(_))
+            {
+                continue;
+            }
             match e {
                 Event::Note(s) => self.status = s,
                 Event::Title(s) => self.title = s,
@@ -295,19 +300,16 @@ impl App {
                 }
                 Event::Done(s) => {
                     self.busy = false;
-                    self.cancellable = false;
                     self.progress = None;
                     self.report(s, false);
                 }
                 Event::Error(s) => {
                     self.busy = false;
-                    self.cancellable = false;
                     self.progress = None;
                     self.report(s, true);
                 }
                 Event::Cancelled => {
                     self.busy = false;
-                    self.cancellable = false;
                     self.progress = None;
                     self.report("Đã hủy.".into(), false);
                 }
@@ -581,18 +583,28 @@ impl App {
             return;
         }
         match action {
-            Confirmation::AppUpdate => {
-                self.begin(ctx, "Đang kiểm tra bản cập nhật…", |p, n| {
-                    if tools::update(&p)? {
+            Confirmation::AppUpdate => self.begin(
+                ctx,
+                "Đang kiểm tra bản cập nhật…",
+                |p, stop, n| {
+                    let job = tools::Transfer {
+                        stop: &stop,
+                        note: &|s| download::send_note(&n, s),
+                    };
+                    if tools::update(&p, &job)? {
                         n(Event::Updated)
                     } else {
                         n(Event::Done("Bạn đang dùng bản mới nhất.".into()))
                     };
                     Ok(())
-                })
-            }
-            Confirmation::Ffmpeg => self.begin(ctx, "Đang kiểm tra FFmpeg…", |p, n| {
-                tools::ffmpeg(&p, true, &|s| download::send_note(&n, s))?;
+                },
+            ),
+            Confirmation::Ffmpeg => self.begin(ctx, "Đang kiểm tra FFmpeg…", |p, stop, n| {
+                let job = tools::Transfer {
+                    stop: &stop,
+                    note: &|s| download::send_note(&n, s),
+                };
+                tools::ffmpeg(&p, true, &job)?;
                 n(Event::Done("Đã cập nhật FFmpeg.".into()));
                 Ok(())
             }),
@@ -620,7 +632,7 @@ impl App {
         }
         if self.busy && ctx.input(|i| i.viewport().close_requested()) {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
-            if self.cancellable && !self.close_after_job {
+            if !self.close_after_job && !self.stop.load(Ordering::Relaxed) {
                 self.confirmation = Some(Confirmation::StopAndClose);
             }
         }
@@ -674,7 +686,11 @@ impl App {
                             } else {
                                 quiet(&self.status)
                             });
-                            if self.busy && self.cancellable && ui.add(btn("Hủy")).clicked() {
+                            if self.busy
+                                && ui
+                                    .add_enabled(!self.stop.load(Ordering::Relaxed), btn("Hủy"))
+                                    .clicked()
+                            {
                                 self.stop.store(true, Ordering::Relaxed);
                                 self.status = "Đang hủy…".into();
                             }

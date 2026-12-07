@@ -7,7 +7,10 @@ use std::{
     io::{self, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::{Duration, Instant},
 };
 pub const REPO: &str = "btanh258/YouTubeDownloader";
 pub fn command(p: impl AsRef<OsStr>) -> Command {
@@ -20,37 +23,106 @@ fn system(name: &str) -> PathBuf {
         .join("System32")
         .join(name)
 }
-fn curl() -> Command {
-    let mut c = command(system("curl.exe"));
-    c.args([
-        "--fail",
-        "--silent",
-        "--show-error",
-        "--location",
-        "--proto",
-        "=https",
-        "--proto-redir",
-        "=https",
-        "--connect-timeout",
-        "15",
-        "--retry",
-        "2",
-        "--max-time",
-        "600",
-        "-A",
-        "YouTubeDownloader",
-    ]);
-    c
+#[derive(Debug)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Đã hủy.")
+    }
 }
-fn get(url: &str) -> Result<Vec<u8>> {
-    let out = curl().arg(url).output()?;
-    ensure!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    Ok(out.stdout)
+
+impl std::error::Error for Cancelled {}
+
+pub struct Transfer<'a> {
+    pub stop: &'a AtomicBool,
+    pub note: &'a dyn Fn(&str),
 }
+
+impl Transfer<'_> {
+    fn check(&self) -> Result<()> {
+        if self.stop.load(Ordering::Relaxed) {
+            return Err(Cancelled.into());
+        }
+        Ok(())
+    }
+
+    fn download(&self, url: &str, dest: &Path, label: Option<&str>) -> Result<()> {
+        self.check()?;
+        let mut child = command(system("curl.exe"))
+            .args([
+                "--fail",
+                "--silent",
+                "--show-error",
+                "--location",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "--connect-timeout",
+                "15",
+                "--speed-limit",
+                "1",
+                "--speed-time",
+                "30",
+                "--max-time",
+                if label.is_some() { "900" } else { "45" },
+                "-A",
+                "YouTubeDownloader",
+            ])
+            .arg("-o")
+            .arg(dest)
+            .arg(url)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut last_update = Instant::now();
+        let mut last_bytes = 0;
+        loop {
+            if let Err(e) = self.check() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+            if let Some(status) = child.try_wait()? {
+                let out = child.wait_with_output()?;
+                if status.code() == Some(28) {
+                    bail!("Kết nối tải xuống quá thời gian chờ. Hãy thử lại.");
+                }
+                ensure!(
+                    status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                );
+                return Ok(());
+            }
+            if let Some(label) = label
+                && last_update.elapsed() >= Duration::from_millis(800)
+            {
+                last_update = Instant::now();
+                if let Ok(info) = fs::metadata(dest)
+                    && info.len() != last_bytes
+                {
+                    let bytes = info.len();
+                    last_bytes = bytes;
+                    (self.note)(&format!(
+                        "Đang tải {label}… {:.1} MiB",
+                        bytes as f64 / 1_048_576.
+                    ));
+                }
+            }
+            thread::sleep(Duration::from_millis(120));
+        }
+    }
+
+    fn get(&self, url: &str) -> Result<Vec<u8>> {
+        let tmp = tempfile::NamedTempFile::new()?;
+        self.download(url, tmp.path(), None)?;
+        Ok(fs::read(tmp.path())?)
+    }
+}
+
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
@@ -62,38 +134,50 @@ struct Asset {
     browser_download_url: String,
     digest: Option<String>,
 }
-fn release(repo: &str) -> Result<Release> {
-    Ok(serde_json::from_slice(&get(&format!(
+fn release(job: &Transfer<'_>, repo: &str) -> Result<Release> {
+    Ok(serde_json::from_slice(&job.get(&format!(
         "https://api.github.com/repos/{repo}/releases/latest"
     ))?)?)
 }
-fn fetch(url: &str, hash: &str, dir: &Path) -> Result<tempfile::NamedTempFile> {
+fn fetch(
+    job: &Transfer<'_>,
+    label: &str,
+    url: &str,
+    hash: &str,
+    dir: &Path,
+) -> Result<tempfile::NamedTempFile> {
     ensure!(
         hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
         "Thiếu mã xác minh SHA-256."
     );
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    let result = curl().arg("-o").arg(tmp.path()).arg(url).output()?;
-    ensure!(
-        result.status.success(),
-        "{}",
-        String::from_utf8_lossy(&result.stderr)
-    );
+    (job.note)(&format!("Đang tải {label}…"));
+    job.download(url, tmp.path(), Some(label))?;
+    (job.note)(&format!("Đang xác minh {label}…"));
     let mut h = Sha256::new();
     io::copy(tmp.as_file_mut(), &mut h)?;
     ensure!(
         format!("{:x}", h.finalize()).eq_ignore_ascii_case(hash),
         "SHA-256 không khớp, hãy tải lại."
     );
+    job.check()?;
     Ok(tmp)
 }
-fn asset(release: &Release, name: &str, dir: &Path) -> Result<tempfile::NamedTempFile> {
+fn asset(
+    job: &Transfer<'_>,
+    label: &str,
+    release: &Release,
+    name: &str,
+    dir: &Path,
+) -> Result<tempfile::NamedTempFile> {
     let a = release
         .assets
         .iter()
         .find(|a| a.name == name)
         .context("Release thiếu tệp cần tải.")?;
     fetch(
+        job,
+        label,
         &a.browser_download_url,
         a.digest
             .as_deref()
@@ -113,27 +197,61 @@ fn extract(zip: &Path, name: &str, dir: &Path) -> Result<tempfile::NamedTempFile
     out.flush()?;
     Ok(out)
 }
-pub fn engine(root: &Path, note: &dyn Fn(&str)) -> Result<(PathBuf, PathBuf)> {
+pub fn engine(root: &Path, job: &Transfer<'_>) -> Result<(PathBuf, PathBuf)> {
     let dir = root.join("_internal");
     fs::create_dir_all(&dir)?;
     let yt = dir.join("yt-dlp.exe");
     if !yt.is_file() {
-        note("Đang tải yt-dlp…");
-        asset(&release("yt-dlp/yt-dlp")?, "yt-dlp.exe", &dir)?.persist(&yt)?;
+        (job.note)("Đang tìm bản yt-dlp…");
+        asset(
+            job,
+            "yt-dlp",
+            &release(job, "yt-dlp/yt-dlp")?,
+            "yt-dlp.exe",
+            &dir,
+        )?
+        .persist(&yt)?;
     }
     let deno = dir.join("deno.exe");
     if !deno.is_file() {
-        note("Đang tải Deno để đọc video YouTube…");
+        (job.note)("Đang tìm bản Deno…");
         let zip = asset(
-            &release("denoland/deno")?,
+            job,
+            "Deno",
+            &release(job, "denoland/deno")?,
             "deno-x86_64-pc-windows-msvc.zip",
             &dir,
         )?;
-        extract(zip.path(), "deno.exe", &dir)?.persist(&deno)?;
+        let staged = extract(zip.path(), "deno.exe", &dir)?;
+        job.check()?;
+        staged.persist(&deno)?;
     }
     Ok((yt, deno))
 }
-pub fn ffmpeg(root: &Path, force: bool, note: &dyn Fn(&str)) -> Result<()> {
+fn ffmpeg_release(job: &Transfer<'_>, root: &Path) -> Result<tempfile::NamedTempFile> {
+    (job.note)("Đang tìm bản FFmpeg…");
+    let release = release(job, "GyanD/codexffmpeg")?;
+    let name = format!("ffmpeg-{}-essentials_build.zip", release.tag_name);
+    asset(job, "FFmpeg", &release, &name, root)
+}
+
+fn ffmpeg_fallback(job: &Transfer<'_>, root: &Path) -> Result<tempfile::NamedTempFile> {
+    (job.note)("Đang kết nối nguồn FFmpeg dự phòng…");
+    let url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+    let hash = String::from_utf8(
+        job.get(&format!("{url}.sha256"))
+            .context("Không lấy được mã xác minh FFmpeg")?,
+    )?;
+    fetch(
+        job,
+        "FFmpeg",
+        url,
+        hash.split_whitespace().next().unwrap_or(""),
+        root,
+    )
+    .context("Không tải được FFmpeg từ nguồn dự phòng")
+}
+pub fn ffmpeg(root: &Path, force: bool, job: &Transfer<'_>) -> Result<()> {
     let tools = ["ffmpeg.exe", "ffprobe.exe"];
     if !force
         && tools.iter().all(|n| {
@@ -146,12 +264,16 @@ pub fn ffmpeg(root: &Path, force: bool, note: &dyn Fn(&str)) -> Result<()> {
     {
         return Ok(());
     }
-    note("Đang tải FFmpeg…");
-    let url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
-    let hash = String::from_utf8(get(&format!("{url}.sha256"))?)?;
-    let zip = fetch(url, hash.split_whitespace().next().unwrap_or(""), root)?;
+    let zip = match ffmpeg_release(job, root) {
+        Ok(zip) => zip,
+        Err(e) if e.is::<Cancelled>() => return Err(e),
+        Err(primary) => ffmpeg_fallback(job, root)
+            .with_context(|| format!("Tải FFmpeg qua GitHub thất bại: {primary:#}"))?,
+    };
+    (job.note)("Đang giải nén và kiểm tra FFmpeg…");
     let temp = tempfile::tempdir_in(root)?;
     for name in tools {
+        job.check()?;
         let staged = temp.path().join(name);
         extract(zip.path(), &format!("bin/{name}"), temp.path())?.persist(&staged)?;
         ensure!(
@@ -159,6 +281,7 @@ pub fn ffmpeg(root: &Path, force: bool, note: &dyn Fn(&str)) -> Result<()> {
             "FFmpeg tải về không chạy được."
         );
     }
+    job.check()?;
     for name in tools {
         fs::rename(temp.path().join(name), root.join(name))?;
     }
@@ -173,8 +296,8 @@ fn version(v: &str) -> Result<[u64; 3]> {
     v.try_into()
         .map_err(|_| anyhow::anyhow!("Phiên bản không hợp lệ."))
 }
-pub fn update(root: &Path) -> Result<bool> {
-    let r = release(REPO)?;
+pub fn update(root: &Path, job: &Transfer<'_>) -> Result<bool> {
+    let r = release(job, REPO)?;
     if version(&r.tag_name)? <= version(env!("CARGO_PKG_VERSION"))? {
         return Ok(false);
     }
@@ -184,7 +307,8 @@ pub fn update(root: &Path) -> Result<bool> {
     );
     let dir = tempfile::tempdir()?;
     let setup = dir.path().join(&name);
-    asset(&r, &name, dir.path())?.persist(&setup)?;
+    asset(job, "bộ cài", &r, &name, dir.path())?.persist(&setup)?;
+    job.check()?;
     let mut c = command(&setup);
     c.arg(format!("/DIR={}", root.display()))
         .args(["/SILENT", "/UPDATE=1", "/NORESTART"]);
