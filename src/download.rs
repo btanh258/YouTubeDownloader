@@ -83,6 +83,7 @@ pub enum Event {
     Done(String),
     Error(String),
     Updated,
+    UpdateAvailable(tools::Update),
     Cancelled,
 }
 pub type Notify = Arc<dyn Fn(Event) + Send + Sync>;
@@ -133,7 +134,7 @@ pub fn run(
         return Ok(());
     }
     if !preview {
-        tools::ffmpeg(root, false, &job)?;
+        tools::ffmpeg(root, &job)?;
     }
     if stop.load(Ordering::Relaxed) {
         notify(Event::Cancelled);

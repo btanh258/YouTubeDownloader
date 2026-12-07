@@ -5,6 +5,7 @@ use crate::{
 };
 use egui::{Color32 as C, *};
 use std::{
+    borrow::Cow,
     path::PathBuf,
     sync::{
         Arc,
@@ -96,37 +97,34 @@ pub enum Launch {
     InvalidLink(String),
 }
 
-#[derive(Clone, Copy, PartialEq)]
 enum Confirmation {
-    AppUpdate,
-    Ffmpeg,
+    Install(tools::Update),
     Uninstall,
     StopAndClose,
 }
 impl Confirmation {
-    fn copy(self) -> (&'static str, &'static str, &'static str, &'static str) {
+    fn copy(&self) -> (&'static str, Cow<'static, str>, &'static str, &'static str) {
         match self {
-            Self::AppUpdate => (
-                "Cập nhật ứng dụng?",
-                "Ứng dụng sẽ kiểm tra phiên bản mới và mở bộ cài nếu có bản cập nhật.",
+            Self::Install(update) => (
+                "Cài đặt phiên bản mới?",
+                format!(
+                    "{} {} đã sẵn sàng. Bấm Cài đặt để tải và cài phiên bản này.",
+                    update.kind.name(),
+                    update.version
+                )
+                .into(),
                 "Để sau",
-                "Kiểm tra",
-            ),
-            Self::Ffmpeg => (
-                "Cập nhật FFmpeg?",
-                "Tải bản FFmpeg mới nhất để thay thế bộ công cụ ghép video và chuyển đổi âm thanh hiện tại.",
-                "Để sau",
-                "Cập nhật",
+                "Cài đặt",
             ),
             Self::Uninstall => (
                 "Gỡ YouTube Downloader?",
-                "Tiếp tục để gỡ ứng dụng khỏi máy. Các tệp bạn đã tải sẽ được giữ lại.",
+                "Tiếp tục để gỡ ứng dụng khỏi máy. Các tệp bạn đã tải sẽ được giữ lại.".into(),
                 "Giữ ứng dụng",
                 "Gỡ ứng dụng",
             ),
             Self::StopAndClose => (
                 "Hủy tác vụ và đóng?",
-                "Tác vụ hiện tại sẽ dừng trước khi ứng dụng đóng.",
+                "Tác vụ hiện tại sẽ dừng trước khi ứng dụng đóng.".into(),
                 "Tiếp tục tác vụ",
                 "Hủy và đóng",
             ),
@@ -275,6 +273,23 @@ impl App {
             download::run(&p, req, preview, stop, n)
         });
     }
+    fn check_update(&mut self, ctx: &Context, kind: tools::UpdateKind) {
+        self.begin(
+            ctx,
+            &format!("Đang kiểm tra {}…", kind.name()),
+            move |root, stop, notify| {
+                let job = tools::Transfer {
+                    stop: &stop,
+                    note: &|s| download::send_note(&notify, s),
+                };
+                match tools::check_update(&root, kind, &job)? {
+                    Some(update) => notify(Event::UpdateAvailable(update)),
+                    None => notify(Event::Done(format!("{} đang ở bản mới nhất.", kind.name()))),
+                }
+                Ok(())
+            },
+        );
+    }
     fn events(&mut self, ctx: &Context) {
         while let Ok(e) = self.rx.try_recv() {
             if self.stop.load(Ordering::Relaxed) && matches!(e, Event::Note(_) | Event::Percent(_))
@@ -294,6 +309,18 @@ impl App {
                     .into();
                 }
                 Event::File(p) => self.last = Some(p),
+                Event::UpdateAvailable(update) => {
+                    self.busy = false;
+                    if self.stop.load(Ordering::Relaxed) {
+                        self.report("Đã hủy.".into(), false);
+                    } else {
+                        self.report(
+                            format!("Đã tìm thấy {} {}.", update.kind.name(), update.version),
+                            false,
+                        );
+                        self.confirmation = Some(Confirmation::Install(update));
+                    }
+                }
                 Event::Updated => {
                     self.busy = false;
                     ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -459,7 +486,7 @@ impl App {
             self.start(ctx, false);
         }
     }
-    fn settings(&mut self, ui: &mut Ui) {
+    fn settings(&mut self, ui: &mut Ui, ctx: &Context) {
         ui.horizontal(|ui| {
             ui.label(bold("Cài đặt", 34.));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -504,10 +531,10 @@ impl App {
         ui.label(bold("Ứng dụng và công cụ", 19.));
         ui.horizontal_wrapped(|ui| {
             if ui.add(btn("Cập nhật ứng dụng")).clicked() {
-                self.confirmation = Some(Confirmation::AppUpdate);
+                self.check_update(ctx, tools::UpdateKind::App);
             }
             if ui.add(btn("Cập nhật FFmpeg")).clicked() {
-                self.confirmation = Some(Confirmation::Ffmpeg);
+                self.check_update(ctx, tools::UpdateKind::Ffmpeg);
             }
         });
         ui.add_space(12.);
@@ -525,7 +552,10 @@ impl App {
             });
         });
     }
-    fn show_confirmation(&mut self, ctx: &Context, action: Confirmation) {
+    fn show_confirmation(&mut self, ctx: &Context) {
+        let Some(action) = &self.confirmation else {
+            return;
+        };
         let (title, description, cancel, accept) = action.copy();
         let dialog = Modal::new(Id::new("confirmation"))
             .backdrop_color(C::from_black_alpha(72))
@@ -575,7 +605,7 @@ impl App {
         let Some(accept) = choice else {
             return;
         };
-        self.confirmation = None;
+        let action = self.confirmation.take().unwrap();
         if !accept {
             if self.uninstall_launch {
                 ctx.send_viewport_cmd(ViewportCommand::Close);
@@ -583,31 +613,28 @@ impl App {
             return;
         }
         match action {
-            Confirmation::AppUpdate => self.begin(
+            Confirmation::Install(update) => self.begin(
                 ctx,
-                "Đang kiểm tra bản cập nhật…",
-                |p, stop, n| {
+                "Đang chuẩn bị cài đặt…",
+                move |p, stop, n| {
                     let job = tools::Transfer {
                         stop: &stop,
                         note: &|s| download::send_note(&n, s),
                     };
-                    if tools::update(&p, &job)? {
-                        n(Event::Updated)
-                    } else {
-                        n(Event::Done("Bạn đang dùng bản mới nhất.".into()))
-                    };
+                    let kind = update.kind;
+                    let installed = update.install(&p, &job)?;
+                    match (kind, installed) {
+                        (tools::UpdateKind::App, _) => n(Event::Updated),
+                        (tools::UpdateKind::Ffmpeg, true) => {
+                            n(Event::Done("Đã cập nhật FFmpeg.".into()))
+                        }
+                        (tools::UpdateKind::Ffmpeg, false) => {
+                            n(Event::Done("FFmpeg đang ở bản mới nhất.".into()))
+                        }
+                    }
                     Ok(())
                 },
             ),
-            Confirmation::Ffmpeg => self.begin(ctx, "Đang kiểm tra FFmpeg…", |p, stop, n| {
-                let job = tools::Transfer {
-                    stop: &stop,
-                    note: &|s| download::send_note(&n, s),
-                };
-                tools::ffmpeg(&p, true, &job)?;
-                n(Event::Done("Đã cập nhật FFmpeg.".into()));
-                Ok(())
-            }),
             Confirmation::Uninstall => match tools::uninstall(&self.root) {
                 Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
                 Err(e) => {
@@ -624,7 +651,7 @@ impl App {
     }
     pub fn update(&mut self, ctx: &Context) {
         self.events(ctx);
-        if !self.busy && self.confirmation == Some(Confirmation::StopAndClose) {
+        if !self.busy && matches!(self.confirmation, Some(Confirmation::StopAndClose)) {
             self.confirmation = None;
         }
         if self.close_after_job && !self.busy {
@@ -669,7 +696,7 @@ impl App {
                     .show(ui, |ui| {
                         ui.add_enabled_ui(!self.busy, |ui| match self.page {
                             Page::Download => self.form(ui, ctx),
-                            Page::Settings => self.settings(ui),
+                            Page::Settings => self.settings(ui, ctx),
                         });
                         ui.add_space(14.);
                         ui.separator();
@@ -714,8 +741,6 @@ impl App {
                         }
                     });
             });
-        if let Some(action) = self.confirmation {
-            self.show_confirmation(ctx, action);
-        }
+        self.show_confirmation(ctx);
     }
 }

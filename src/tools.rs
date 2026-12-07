@@ -128,7 +128,7 @@ struct Release {
     tag_name: String,
     assets: Vec<Asset>,
 }
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 struct Asset {
     name: String,
     browser_download_url: String,
@@ -170,22 +170,33 @@ fn asset(
     name: &str,
     dir: &Path,
 ) -> Result<tempfile::NamedTempFile> {
-    let a = release
+    let package = release
         .assets
         .iter()
-        .find(|a| a.name == name)
+        .find(|asset| asset.name == name)
         .context("Release thiếu tệp cần tải.")?;
+    fetch_asset(job, label, package, dir)
+}
+
+fn fetch_asset(
+    job: &Transfer<'_>,
+    label: &str,
+    package: &Asset,
+    dir: &Path,
+) -> Result<tempfile::NamedTempFile> {
     fetch(
         job,
         label,
-        &a.browser_download_url,
-        a.digest
+        &package.browser_download_url,
+        package
+            .digest
             .as_deref()
             .and_then(|s| s.strip_prefix("sha256:"))
             .unwrap_or(""),
         dir,
     )
 }
+
 fn extract(zip: &Path, name: &str, dir: &Path) -> Result<tempfile::NamedTempFile> {
     let mut archive = zip::ZipArchive::new(File::open(zip)?)?;
     let index = archive
@@ -228,96 +239,226 @@ pub fn engine(root: &Path, job: &Transfer<'_>) -> Result<(PathBuf, PathBuf)> {
     }
     Ok((yt, deno))
 }
-fn ffmpeg_release(job: &Transfer<'_>, root: &Path) -> Result<tempfile::NamedTempFile> {
-    (job.note)("Đang tìm bản FFmpeg…");
-    let release = release(job, "GyanD/codexffmpeg")?;
-    let name = format!("ffmpeg-{}-essentials_build.zip", release.tag_name);
-    asset(job, "FFmpeg", &release, &name, root)
+const FFMPEG_TOOLS: [&str; 2] = ["ffmpeg.exe", "ffprobe.exe"];
+const FFMPEG_FALLBACK: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+
+#[derive(Clone, Copy, Debug)]
+pub enum UpdateKind {
+    App,
+    Ffmpeg,
 }
 
-fn ffmpeg_fallback(job: &Transfer<'_>, root: &Path) -> Result<tempfile::NamedTempFile> {
-    (job.note)("Đang kết nối nguồn FFmpeg dự phòng…");
-    let url = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
-    let hash = String::from_utf8(
-        job.get(&format!("{url}.sha256"))
-            .context("Không lấy được mã xác minh FFmpeg")?,
-    )?;
-    fetch(
-        job,
-        "FFmpeg",
-        url,
-        hash.split_whitespace().next().unwrap_or(""),
-        root,
-    )
-    .context("Không tải được FFmpeg từ nguồn dự phòng")
+impl UpdateKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::App => "YouTube Downloader",
+            Self::Ffmpeg => "FFmpeg",
+        }
+    }
 }
-pub fn ffmpeg(root: &Path, force: bool, job: &Transfer<'_>) -> Result<()> {
-    let tools = ["ffmpeg.exe", "ffprobe.exe"];
-    if !force
-        && tools.iter().all(|n| {
-            root.join(n).is_file()
-                && command(root.join(n))
-                    .arg("-version")
-                    .output()
-                    .is_ok_and(|r| r.status.success())
-        })
+
+#[derive(Debug)]
+pub struct Update {
+    pub kind: UpdateKind,
+    pub version: String,
+    package: Asset,
+}
+
+fn release_update(release: Release, kind: UpdateKind, name: &str) -> Result<Update> {
+    let package = release
+        .assets
+        .into_iter()
+        .find(|asset| asset.name == name)
+        .context("Bản phát hành chưa có tệp cài đặt.")?;
+    Ok(Update {
+        kind,
+        version: release.tag_name.trim_start_matches('v').into(),
+        package,
+    })
+}
+
+fn ffmpeg_release(job: &Transfer<'_>) -> Result<Update> {
+    (job.note)("Đang kiểm tra bản FFmpeg…");
+    let github = release(job, "GyanD/codexffmpeg").and_then(|release| {
+        let name = format!("ffmpeg-{}-essentials_build.zip", release.tag_name);
+        release_update(release, UpdateKind::Ffmpeg, &name)
+    });
+    match github {
+        Ok(update) => Ok(update),
+        Err(e) if e.is::<Cancelled>() => Err(e),
+        Err(_) => {
+            (job.note)("Đang kiểm tra nguồn FFmpeg dự phòng…");
+            let version = String::from_utf8(job.get(&format!("{FFMPEG_FALLBACK}.ver"))?)?;
+            let hash = String::from_utf8(job.get(&format!("{FFMPEG_FALLBACK}.sha256"))?)?;
+            Ok(Update {
+                kind: UpdateKind::Ffmpeg,
+                version: version.trim().into(),
+                package: Asset {
+                    name: "ffmpeg-release-essentials.zip".into(),
+                    browser_download_url: FFMPEG_FALLBACK.into(),
+                    digest: Some(format!(
+                        "sha256:{}",
+                        hash.split_whitespace().next().unwrap_or("")
+                    )),
+                },
+            })
+        }
+    }
+}
+
+fn tool_version(root: &Path, name: &str) -> Option<String> {
+    let output = command(root.join(name)).arg("-version").output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let token = stdout
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(2));
+    Some(token.unwrap_or_default().into())
+}
+
+fn version(value: &str) -> Result<[u64; 3]> {
+    let value = value.trim().trim_start_matches(['v', 'n']);
+    let numbers = value.split_once('-').map_or(value, |(numbers, _)| numbers);
+    let mut parts = numbers.split('.');
+    let mut next = || -> Result<u64> {
+        parts
+            .next()
+            .context("Phiên bản không hợp lệ.")?
+            .parse()
+            .context("Phiên bản không hợp lệ.")
+    };
+    let major = next()?;
+    let minor = next()?;
+    let patch = parts.next().map(str::parse).transpose()?.unwrap_or(0);
+    ensure!(parts.next().is_none(), "Phiên bản không hợp lệ.");
+    Ok([major, minor, patch])
+}
+
+fn ffmpeg_needs_update(root: &Path, latest: [u64; 3]) -> Result<bool> {
+    let mut needs_update = false;
+    let mut has_newer = false;
+    for name in FFMPEG_TOOLS {
+        if let Some(installed) = tool_version(root, name) {
+            let installed_version = version(&installed)
+                .with_context(|| format!("Không xác định được phiên bản của {name}."))?;
+            needs_update |= installed_version < latest;
+            has_newer |= installed_version > latest;
+        } else {
+            needs_update = true;
+        }
+    }
+    ensure!(
+        !needs_update || !has_newer,
+        "Bộ FFmpeg đang có chứa tệp mới hơn bản phát hành. Cần dùng hai tệp cùng phiên bản."
+    );
+    Ok(needs_update)
+}
+
+pub fn check_update(root: &Path, kind: UpdateKind, job: &Transfer<'_>) -> Result<Option<Update>> {
+    let update = match kind {
+        UpdateKind::App => {
+            let r = release(job, REPO)?;
+            if version(&r.tag_name)? <= version(env!("CARGO_PKG_VERSION"))? {
+                return Ok(None);
+            }
+            let name = format!(
+                "YouTubeDownloader-Setup-{}.exe",
+                r.tag_name.trim_start_matches('v')
+            );
+            release_update(r, kind, &name)?
+        }
+        UpdateKind::Ffmpeg => {
+            let update = ffmpeg_release(job)?;
+            if !ffmpeg_needs_update(root, version(&update.version)?)? {
+                return Ok(None);
+            }
+            update
+        }
+    };
+    job.check()?;
+    Ok(Some(update))
+}
+
+pub fn ffmpeg(root: &Path, job: &Transfer<'_>) -> Result<()> {
+    if FFMPEG_TOOLS
+        .iter()
+        .all(|name| tool_version(root, name).is_some())
     {
         return Ok(());
     }
-    let zip = match ffmpeg_release(job, root) {
-        Ok(zip) => zip,
-        Err(e) if e.is::<Cancelled>() => return Err(e),
-        Err(primary) => ffmpeg_fallback(job, root)
-            .with_context(|| format!("Tải FFmpeg qua GitHub thất bại: {primary:#}"))?,
-    };
-    (job.note)("Đang giải nén và kiểm tra FFmpeg…");
-    let temp = tempfile::tempdir_in(root)?;
-    for name in tools {
-        job.check()?;
-        let staged = temp.path().join(name);
-        extract(zip.path(), &format!("bin/{name}"), temp.path())?.persist(&staged)?;
-        ensure!(
-            command(&staged).arg("-version").output()?.status.success(),
-            "FFmpeg tải về không chạy được."
-        );
-    }
-    job.check()?;
-    for name in tools {
-        fs::rename(temp.path().join(name), root.join(name))?;
+    if let Some(update) = check_update(root, UpdateKind::Ffmpeg, job)? {
+        update.install(root, job)?;
     }
     Ok(())
 }
-fn version(v: &str) -> Result<[u64; 3]> {
-    let v = v
-        .trim_start_matches('v')
-        .split('.')
-        .map(str::parse::<u64>)
-        .collect::<Result<Vec<_>, _>>()?;
-    v.try_into()
-        .map_err(|_| anyhow::anyhow!("Phiên bản không hợp lệ."))
-}
-pub fn update(root: &Path, job: &Transfer<'_>) -> Result<bool> {
-    let r = release(job, REPO)?;
-    if version(&r.tag_name)? <= version(env!("CARGO_PKG_VERSION"))? {
-        return Ok(false);
+
+impl Update {
+    pub fn install(self, root: &Path, job: &Transfer<'_>) -> Result<bool> {
+        match self.kind {
+            UpdateKind::App => self.install_app(root, job).map(|()| true),
+            UpdateKind::Ffmpeg => self.install_ffmpeg(root, job),
+        }
     }
-    let name = format!(
-        "YouTubeDownloader-Setup-{}.exe",
-        r.tag_name.trim_start_matches('v')
-    );
-    let dir = tempfile::tempdir()?;
-    let setup = dir.path().join(&name);
-    asset(job, "bộ cài", &r, &name, dir.path())?.persist(&setup)?;
-    job.check()?;
-    let mut c = command(&setup);
-    c.arg(format!("/DIR={}", root.display()))
-        .args(["/SILENT", "/UPDATE=1", "/NORESTART"]);
-    if uninstaller(root).is_none() {
-        c.arg("/PORTABLE=1");
+
+    fn install_ffmpeg(self, root: &Path, job: &Transfer<'_>) -> Result<bool> {
+        let target = version(&self.version)?;
+        if !ffmpeg_needs_update(root, target)? {
+            return Ok(false);
+        }
+        let zip = match fetch_asset(job, "FFmpeg", &self.package, root) {
+            Err(e)
+                if !e.is::<Cancelled>() && self.package.browser_download_url != FFMPEG_FALLBACK =>
+            {
+                (job.note)("Đang thử nguồn FFmpeg dự phòng…");
+                let mut fallback = self.package;
+                // The digest pins the selected release even if the mirror's latest changes.
+                fallback.browser_download_url = FFMPEG_FALLBACK.into();
+                fetch_asset(job, "FFmpeg", &fallback, root)
+                    .with_context(|| format!("Tải FFmpeg qua GitHub thất bại: {e:#}"))?
+            }
+            result => result?,
+        };
+        (job.note)("Đang giải nén và kiểm tra FFmpeg…");
+        let temp = tempfile::tempdir_in(root)?;
+        for name in FFMPEG_TOOLS {
+            job.check()?;
+            let staged = temp.path().join(name);
+            extract(zip.path(), &format!("bin/{name}"), temp.path())?.persist(&staged)?;
+            let installed = tool_version(temp.path(), name)
+                .with_context(|| format!("{name} tải về không chạy được."))?;
+            ensure!(
+                version(&installed)? == target,
+                "{name} tải về khác phiên bản đã chọn."
+            );
+        }
+        job.check()?;
+        if !ffmpeg_needs_update(root, target)? {
+            return Ok(false);
+        }
+        for name in FFMPEG_TOOLS {
+            fs::rename(temp.path().join(name), root.join(name))?;
+        }
+        Ok(true)
     }
-    c.spawn()?;
-    let _ = dir.keep();
-    Ok(true)
+
+    fn install_app(self, root: &Path, job: &Transfer<'_>) -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let setup = dir.path().join(&self.package.name);
+        fetch_asset(job, "bộ cài", &self.package, dir.path())?.persist(&setup)?;
+        job.check()?;
+        let mut c = command(&setup);
+        c.arg(format!("/DIR={}", root.display()))
+            .args(["/SILENT", "/UPDATE=1", "/NORESTART"]);
+        if uninstaller(root).is_none() {
+            c.arg("/PORTABLE=1");
+        }
+        c.spawn()?;
+        let _ = dir.keep();
+        Ok(())
+    }
 }
 pub fn uninstaller(root: &Path) -> Option<PathBuf> {
     (0..100)
@@ -406,4 +547,25 @@ pub fn open_file(p: &Path) -> Result<()> {
     }
     command(system("../explorer.exe")).arg(p).spawn()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::version;
+
+    #[test]
+    fn matches_installed_ffmpeg_version_with_release_tag() {
+        assert_eq!(
+            version("9.1-essentials_build-www.gyan.dev").unwrap(),
+            version("9.1").unwrap()
+        );
+        assert_eq!(version("n9.1.0").unwrap(), version("v9.1").unwrap());
+    }
+
+    #[test]
+    fn compares_version_components_numerically() {
+        assert!(version("9.10").unwrap() > version("9.2.1").unwrap());
+        assert!(version("v3.0.5").unwrap() > version("3.0.4").unwrap());
+        assert!(version("N-123-gabc").is_err());
+    }
 }
