@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-07T16:59:14.092Z",
+  "title": "Design System: YouTube Downloader",
+  "extensions": {
+    "typographyMeta": {
+      "heading": {
+        "displayName": "Tiêu đề trang",
+        "purpose": "Xác định màn hình đang mở."
+      },
+      "group": {
+        "displayName": "Tên trường",
+        "purpose": "Gắn nhãn liên kết, định dạng, chất lượng và thư mục lưu."
+      }
+    },
+    "shadows": [],
+    "motion": [],
+    "breakpoints": []
+  },
+  "components": [
+    {
+      "name": "Nút tải",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Nút tải toàn chiều rộng với nhãn theo lựa chọn hiện tại.",
+      "html": "<button type=\"button\">Tải video</button>",
+      "css": "button { width:100%;height:46px;background:#b93426;color:white;border:0;border-radius:7px;font:600 18px \"Segoe UI\",sans-serif; }"
+    },
+    {
+      "name": "Định dạng đã chọn",
+      "kind": "button",
+      "refersTo": "selected-format",
+      "description": "Nút xác nhận định dạng đang dùng.",
+      "html": "<button aria-pressed=\"true\" type=\"button\">Video MP4</button>",
+      "css": "button { height:34px;padding:6px 12px;border-radius:6px;color:white;background:#23221f;border:1px solid #d3d1c8;font:14px \"Segoe UI\",sans-serif; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Tải nhanh trong một cửa sổ sáng.",
+    "overview": "Liên kết dẫn vào biểu mẫu. Người dùng chọn định dạng, thư mục và bắt đầu tải trong cùng một màn hình.",
+    "keyCharacteristics": [
+      "Nút tải đỏ toàn chiều rộng",
+      "Nền giấy sáng",
+      "Các trạng thái hiện ngay dưới hành động"
+    ]
+  }
+}

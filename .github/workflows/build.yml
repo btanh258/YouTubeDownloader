@@ -1,0 +1,71 @@
+name: Build exe
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag cua release can gan file (vd v3.0.2)'
+        required: true
+        default: 'v3.0.2'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Prepare compiler
+        run: choco install innosetup -y --no-progress
+
+      - name: Build and test Rust app and installer
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          $ver = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          $tag = "v$ver"
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag mismatch' }
+          if ($env:REQUESTED_TAG -and $env:REQUESTED_TAG -ne $tag) { throw 'Requested version mismatch' }
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          .\build.ps1 -Test
+
+      - name: Kiem tra bo cai dat
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          $ver = $tag -replace '^v',''
+          $appDir = Join-Path $env:LOCALAPPDATA 'YouTubeDownloader'
+          $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          function Run-Checked($exe, $arguments) {
+            $process = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "$exe exited with $($process.ExitCode)" }
+          }
+          $setup = Join-Path 'Output' "YouTubeDownloader-Setup-$ver.exe"
+          Run-Checked $setup $silent
+          $media = Join-Path $appDir 'downloads\keep.mp4'
+          New-Item (Split-Path $media) -ItemType Directory -Force | Out-Null
+          Set-Content -LiteralPath $media -Value 'user video'
+          Run-Checked $setup $silent
+          if ((Get-Content -LiteralPath $media) -ne 'user video') { throw 'User video lost during reinstall' }
+          Run-Checked "$appDir\YouTubeDownloader.exe" @('--version')
+          Run-Checked "$appDir\unins000.exe" $silent
+          if ((Get-Content -LiteralPath $media) -ne 'user video') { throw 'User video lost' }
+          if (Test-Path "$appDir\YouTubeDownloader.exe") { throw 'App was not uninstalled' }
+
+      - name: Gan zip + bo cai dat vao release
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+          files: |
+            Output/YouTubeDownloader-*.zip
+            Output/YouTubeDownloader-Setup-*.exe
