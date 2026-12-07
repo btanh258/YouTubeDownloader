@@ -649,6 +649,57 @@ impl App {
             }
         }
     }
+    fn activity(&mut self, ui: &mut Ui) {
+        if !self.title.is_empty() {
+            ui.add(Label::new(bold(&self.title, 16.)).truncate())
+                .on_hover_text(&self.title);
+        }
+        if let Some(progress) = self.progress {
+            ui.horizontal(|ui| {
+                ui.add(
+                    ProgressBar::new(progress)
+                        .desired_width(ui.available_width() - 46.)
+                        .desired_height(10.)
+                        .corner_radius(5)
+                        .fill(RED),
+                );
+                ui.label(quiet(&format!("{:.0}%", progress * 100.)));
+            });
+        }
+        let status = if self.error {
+            RichText::new(&self.status).color(RED)
+        } else {
+            quiet(&self.status)
+        };
+        ScrollArea::vertical()
+            .id_salt("activity-status")
+            .max_height(56.)
+            .auto_shrink([false, true])
+            .show(ui, |ui| ui.label(status));
+        if self.busy {
+            if ui
+                .add_enabled(!self.stop.load(Ordering::Relaxed), btn("Hủy"))
+                .clicked()
+            {
+                self.stop.store(true, Ordering::Relaxed);
+                self.status = "Đang hủy…".into();
+            }
+        } else if let Some(path) = self.last.clone() {
+            ui.horizontal_wrapped(|ui| {
+                if ui.add(btn("Mở tệp")).clicked()
+                    && let Err(e) = tools::open_file(&path)
+                {
+                    self.report(e.to_string(), true);
+                }
+                if let Some(parent) = path.parent()
+                    && ui.add(btn("Mở thư mục")).clicked()
+                    && let Err(e) = tools::open_folder(parent)
+                {
+                    self.report(e.to_string(), true);
+                }
+            });
+        }
+    }
     pub fn update(&mut self, ctx: &Context) {
         self.events(ctx);
         if !self.busy && matches!(self.confirmation, Some(Confirmation::StopAndClose)) {
@@ -691,54 +742,21 @@ impl App {
                 ui.add_space(10.);
                 ui.separator();
                 ui.add_space(10.);
+                TopBottomPanel::bottom("download-activity")
+                    .frame(Frame::new().fill(PAPER).inner_margin(Margin {
+                        top: 10,
+                        ..Margin::ZERO
+                    }))
+                    .show_inside(ui, |ui| self.activity(ui));
                 ScrollArea::vertical()
+                    .id_salt("page")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.add_enabled_ui(!self.busy, |ui| match self.page {
                             Page::Download => self.form(ui, ctx),
                             Page::Settings => self.settings(ui, ctx),
                         });
-                        ui.add_space(14.);
-                        ui.separator();
-                        ui.add_space(5.);
-                        if !self.title.is_empty() {
-                            ui.label(bold(&self.title, 16.));
-                        }
-                        if let Some(p) = self.progress {
-                            ui.add(ProgressBar::new(p).fill(RED).show_percentage());
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(if self.error {
-                                RichText::new(&self.status).color(RED)
-                            } else {
-                                quiet(&self.status)
-                            });
-                            if self.busy
-                                && ui
-                                    .add_enabled(!self.stop.load(Ordering::Relaxed), btn("Hủy"))
-                                    .clicked()
-                            {
-                                self.stop.store(true, Ordering::Relaxed);
-                                self.status = "Đang hủy…".into();
-                            }
-                        });
-                        if !self.busy
-                            && let Some(p) = self.last.clone()
-                        {
-                            ui.horizontal(|ui| {
-                                if ui.link("Mở tệp").clicked()
-                                    && let Err(e) = tools::open_file(&p)
-                                {
-                                    self.report(e.to_string(), true);
-                                }
-                                if ui.link("Mở thư mục").clicked()
-                                    && let Some(parent) = p.parent()
-                                    && let Err(e) = tools::open_folder(parent)
-                                {
-                                    self.report(e.to_string(), true);
-                                }
-                            });
-                        }
+                        ui.add_space(12.);
                     });
             });
         self.show_confirmation(ctx);

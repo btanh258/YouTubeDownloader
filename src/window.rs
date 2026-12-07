@@ -24,7 +24,7 @@ use windows_sys::Win32::{
 };
 
 const FORM_WIDTH: f64 = 700.;
-const FORM_HEIGHT: f64 = 648.;
+const FORM_HEIGHT: f64 = 704.;
 
 fn launch_work_area() -> Option<RECT> {
     let mut point = POINT::default();
@@ -305,7 +305,7 @@ mod tests {
 
     #[test]
     fn fits_small_scaled_work_area_including_title_bar() {
-        let (y, client) = fit_axis(40, 768, 60, 648., 1.5);
+        let (y, client) = fit_axis(40, 768, 60, FORM_HEIGHT, 1.5);
         assert_eq!((y, client), (52, 644));
         assert_eq!(768 - (y + client as i32 + 60), y - 40);
     }

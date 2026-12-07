@@ -1,15 +1,15 @@
-# YouTube Downloader 3.0.5
+# YouTube Downloader 3.0.6
 
 Ứng dụng Windows x64 bằng Rust. Dán đường dẫn YouTube hoặc mở ứng dụng qua nút **TẢI VIDEO** trên YouTube. Chọn video MP4 hoặc MP3, chọn thư mục và bấm tải. Có thể chọn giới hạn độ phân giải, tải toàn bộ playlist, xem thông tin trước và hủy lượt tải.
 
 ## Chạy trên Windows
 
-- Với bộ cài, chạy `YouTubeDownloader-Setup-3.0.5.exe`. Khi nâng cấp, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, công cụ media và thư mục extension hiện có.
-- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.0.5.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
+- Với bộ cài, chạy `YouTubeDownloader-Setup-3.0.6.exe`. Khi nâng cấp, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, công cụ media và thư mục extension hiện có.
+- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.0.6.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
 - Khi mở, cửa sổ nằm giữa vùng làm việc của màn hình có con trỏ. Kích thước điều chỉnh theo tỷ lệ hiển thị của Windows. Với màn hình nhỏ, cuộn để xem phần còn lại. Nhấn Esc để bỏ qua hộp xác nhận.
 - Trong **Cài đặt**, sao chép đường dẫn extension. Trên Chrome hoặc Edge, mở trang tiện ích, bật chế độ nhà phát triển, chọn **Load unpacked** rồi dán đường dẫn. Bấm **Reload** nếu trước đó đã nạp cùng thư mục.
 - Mở một video YouTube và bấm **TẢI VIDEO** để chuyển liên kết sang ứng dụng. Khi tải playlist, bật **Tải cả playlist** trước khi bấm tải.
-- Khi tác vụ hoàn tất, dùng **Mở tệp** hoặc **Mở thư mục**. Các lần mở sau ghi nhớ tối đa năm thư mục lưu gần đây.
+- Theo dõi tiến độ và hủy tác vụ ở cuối cửa sổ. Khi tải xong, dùng nút **Mở tệp** hoặc **Mở thư mục** tại đó. Các lần mở sau ghi nhớ tối đa năm thư mục lưu gần đây.
 
 ## Công cụ xử lý media
 
