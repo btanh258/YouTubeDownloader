@@ -9,6 +9,7 @@ $exe = Join-Path $root 'YouTubeDownloader.exe'
 if (!(Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Application executable missing' }
 $packageFiles = Get-Content -LiteralPath $manifest -Raw -Encoding UTF8 | ConvertFrom-Json
 $files = @('YouTubeDownloader.exe', 'package-files.json', 'ffmpeg.exe', 'ffprobe.exe',
+    '_internal\yt-dlp.exe', '_internal\deno.exe',
     'config.json', 'YouTubeDownloader.log', 'YouTubeDownloader.portable',
     'extension\manifest.json', 'extension\content.js',
     'extension\icon-16.png', 'extension\icon-32.png', 'extension\icon-48.png', 'extension\icon-128.png')

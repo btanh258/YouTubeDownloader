@@ -19,9 +19,9 @@ use windows_sys::Win32::System::JobObjects::*;
 #[cfg(test)]
 mod integration {
     use super::*;
-    /// Requires packaged sidecars, FFmpeg and an explicit fixture/video URL.
+    /// Downloads missing tools into the test directory and exercises an explicit video URL.
     #[test]
-    #[ignore = "requires media tools and a fixture URL"]
+    #[ignore = "requires network access and a fixture URL"]
     fn media_pipeline() -> Result<()> {
         let root = PathBuf::from(std::env::var("YTDL_TEST_TOOLS")?);
         let out = tempfile::tempdir()?;

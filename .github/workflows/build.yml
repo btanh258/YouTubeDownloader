@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag cua release can gan file (vd v3.0.2)'
+        description: 'Tag cua release can gan file (vd v3.0.3)'
         required: true
-        default: 'v3.0.2'
+        default: 'v3.0.3'
 
 permissions:
   contents: write
@@ -51,15 +51,26 @@ jobs:
           }
           $setup = Join-Path 'Output' "YouTubeDownloader-Setup-$ver.exe"
           Run-Checked $setup $silent
+          $cachedTools = @('yt-dlp.exe', 'deno.exe') | ForEach-Object { Join-Path $appDir "_internal\$_" }
+          foreach ($tool in $cachedTools) {
+            if (Test-Path -LiteralPath $tool) { throw "Installer bundled $tool" }
+            Set-Content -LiteralPath $tool -Value 'cached tool'
+          }
           $media = Join-Path $appDir 'downloads\keep.mp4'
           New-Item (Split-Path $media) -ItemType Directory -Force | Out-Null
           Set-Content -LiteralPath $media -Value 'user video'
           Run-Checked $setup $silent
           if ((Get-Content -LiteralPath $media) -ne 'user video') { throw 'User video lost during reinstall' }
+          foreach ($tool in $cachedTools) {
+            if ((Get-Content -LiteralPath $tool) -ne 'cached tool') { throw "Cached tool lost during reinstall: $tool" }
+          }
           Run-Checked "$appDir\YouTubeDownloader.exe" @('--version')
           Run-Checked "$appDir\unins000.exe" $silent
           if ((Get-Content -LiteralPath $media) -ne 'user video') { throw 'User video lost' }
           if (Test-Path "$appDir\YouTubeDownloader.exe") { throw 'App was not uninstalled' }
+          foreach ($tool in $cachedTools) {
+            if (Test-Path -LiteralPath $tool) { throw "Cached tool left after uninstall: $tool" }
+          }
 
       - name: Gan zip + bo cai dat vao release
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'

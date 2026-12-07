@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-#define MyAppVersion "3.0.2"
+#define MyAppVersion "3.0.3"
 #endif
 
 #ifndef PackageDir
@@ -47,6 +47,9 @@ Filename: "{app}\YouTubeDownloader.exe"; Description: "{cm:LaunchProgram,YouTube
 Filename: "{app}\YouTubeDownloader.exe"; Flags: nowait skipifnotsilent; Check: IsAppUpdate
 
 [UninstallDelete]
+Type: files; Name: "{app}\_internal\yt-dlp.exe"
+Type: files; Name: "{app}\_internal\deno.exe"
+Type: dirifempty; Name: "{app}\_internal"
 Type: files; Name: "{app}\ffmpeg.exe"
 Type: files; Name: "{app}\ffprobe.exe"
 Type: files; Name: "{app}\config.json"

@@ -23,11 +23,6 @@ try {
     Copy-Item -LiteralPath $exe -Destination $app
     Copy-Item -LiteralPath 'app/uninstall_portable.ps1' -Destination $internal
     Copy-Item -LiteralPath 'extension' -Destination $app -Recurse
-    $prepared = Start-Process -FilePath $exe -ArgumentList '--prepare-tools' -WindowStyle Hidden -PassThru -Wait
-    if ($prepared.ExitCode) { throw 'Cannot prepare yt-dlp or Deno' }
-    foreach ($name in 'deno.exe','yt-dlp.exe') {
-        Copy-Item -LiteralPath (Join-Path (Split-Path $exe) "_internal/$name") -Destination $internal
-    }
     $list = @(Get-ChildItem -File $internal | ForEach-Object { "_internal/$($_.Name)" })
     [IO.File]::WriteAllText((Join-Path $app 'package-files.json'), (ConvertTo-Json -InputObject $list))
     $output = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'Output')).FullName

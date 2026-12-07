@@ -1,11 +1,11 @@
-# YouTube Downloader 3.0.2
+# YouTube Downloader 3.0.3
 
 Ứng dụng Windows x64 bằng Rust. Dán đường dẫn YouTube hoặc mở ứng dụng qua nút **TẢI VIDEO** trên YouTube. Chọn video MP4 hoặc MP3, chọn thư mục và bấm tải. Có thể chọn giới hạn độ phân giải, tải toàn bộ playlist, xem thông tin trước và hủy lượt tải.
 
 ## Chạy trên Windows
 
-- Với bộ cài, chạy `YouTubeDownloader-Setup-3.0.2.exe`. Khi nâng cấp bản 2.4.1, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, FFmpeg và thư mục extension hiện có.
-- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.0.2.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
+- Với bộ cài, chạy `YouTubeDownloader-Setup-3.0.3.exe`. Khi nâng cấp, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, công cụ media và thư mục extension hiện có.
+- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.0.3.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
 - Khi mở, cửa sổ nằm giữa vùng làm việc của màn hình có con trỏ. Kích thước điều chỉnh theo tỷ lệ hiển thị của Windows. Với màn hình nhỏ, cuộn để xem phần còn lại. Nhấn Esc để bỏ qua hộp xác nhận.
 - Trong **Cài đặt**, sao chép đường dẫn extension. Trên Chrome hoặc Edge, mở trang tiện ích, bật chế độ nhà phát triển, chọn **Load unpacked** rồi dán đường dẫn. Bấm **Reload** nếu trước đó đã nạp cùng thư mục.
 - Mở một video YouTube và bấm **TẢI VIDEO** để chuyển liên kết sang ứng dụng. Khi tải playlist, bật **Tải cả playlist** trước khi bấm tải.
@@ -13,7 +13,7 @@
 
 ## Công cụ xử lý media
 
-Giao diện, cấu hình và việc điều phối tác vụ chạy bằng Rust và egui. Bản phân phối kèm yt-dlp và Deno. FFmpeg và ffprobe được dùng lại nếu có sẵn bên cạnh EXE. Khi thiếu, ứng dụng tải bộ Essentials từ Gyan ở lần tải media đầu tiên, kiểm tra SHA-256 và kiểm tra hai chương trình trước khi sử dụng. Nút cập nhật ứng dụng kiểm tra GitHub Releases và xác minh bộ Setup trước khi chạy.
+Giao diện, cấu hình và việc điều phối tác vụ chạy bằng Rust và egui. Khi xem thông tin video hoặc tải lần đầu, ứng dụng tải yt-dlp và Deno từ GitHub Releases nếu chưa có. Khi tải media, ứng dụng cũng tải FFmpeg và ffprobe từ Gyan nếu cần. Ứng dụng xác minh SHA-256 của các gói tải về và dùng lại các công cụ đã có ở lần sau. Nút cập nhật ứng dụng kiểm tra GitHub Releases và xác minh bộ Setup trước khi chạy.
 
 Các thao tác mạng và xử lý media chạy trên luồng nền. Tiến độ yt-dlp cập nhật theo khoảng 300 ms. Giao diện dùng egui và bộ đệm phần mềm của Windows, chỉ vẽ lại khi có sự kiện hoặc đến hạn cập nhật. Windows Job Object quản lý các tiến trình tải và chuyển mã khi hủy tác vụ.
 
@@ -28,6 +28,6 @@ node tests/extension-navigation.cjs
 .\build.ps1 -Test
 ```
 
-`build.ps1` tạo bản portable trong `Output` và tạo bộ Setup khi tìm thấy ISCC. Dùng `-Compiler "đường dẫn tới ISCC.exe"` để chỉ định compiler. Lần đóng gói đầu tiên cần mạng để chuẩn bị yt-dlp và Deno. Khi chạy từ source, **Cài đặt → Đăng ký ytdl://** liên kết trình duyệt với EXE đang chạy.
+`build.ps1` tạo bản portable trong `Output` và tạo bộ Setup khi tìm thấy ISCC. Dùng `-Compiler "đường dẫn tới ISCC.exe"` để chỉ định compiler. Khi chạy từ source, **Cài đặt → Đăng ký ytdl://** liên kết trình duyệt với EXE đang chạy.
 
-Kiểm thử media có thể chạy riêng bằng cách đặt `YTDL_TEST_TOOLS` tới thư mục chứa FFmpeg, ffprobe và thư mục `_internal` có yt-dlp, Deno. Đặt `YTDL_TEST_URL` tới URL video thử rồi chạy `cargo test --release --locked media_pipeline -- --ignored`. Bài kiểm thử tạo MP4 và MP3 trong thư mục tạm và đọc các luồng âm thanh/hình ảnh bằng ffprobe.
+Kiểm thử media có thể chạy riêng bằng cách đặt `YTDL_TEST_TOOLS` tới thư mục thử nghiệm có quyền ghi và `YTDL_TEST_URL` tới URL video thử rồi chạy `cargo test --release --locked media_pipeline -- --ignored`. Công cụ còn thiếu sẽ được tải vào thư mục thử nghiệm. Bài kiểm thử tạo MP4 và MP3 trong thư mục tạm và đọc các luồng âm thanh/hình ảnh bằng ffprobe.
