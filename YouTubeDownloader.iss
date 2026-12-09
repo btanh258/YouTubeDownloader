@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-#define MyAppVersion "3.0.6"
+#define MyAppVersion "3.1.0"
 #endif
 
 #ifndef PackageDir

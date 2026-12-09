@@ -1,11 +1,15 @@
 use crate::{
     download::{self, Event, Notify},
-    model::{Config, Request, youtube_url},
+    model::{
+        Config, PlaylistEntry, PlaylistInfo, Preview, Request, SelectedItem, VideoInfo,
+        is_playlist_link, youtube_url,
+    },
     tools,
 };
 use egui::{Color32 as C, *};
 use std::{
     borrow::Cow,
+    collections::BTreeSet,
     path::PathBuf,
     sync::{
         Arc,
@@ -132,6 +136,75 @@ impl Confirmation {
     }
 }
 
+struct PlaylistView {
+    info: PlaylistInfo,
+    selected: BTreeSet<usize>,
+    requested: BTreeSet<usize>,
+    saved: BTreeSet<usize>,
+    active: Option<usize>,
+}
+
+impl PlaylistView {
+    fn new(info: PlaylistInfo) -> Self {
+        let mut view = Self {
+            info,
+            selected: BTreeSet::new(),
+            requested: BTreeSet::new(),
+            saved: BTreeSet::new(),
+            active: None,
+        };
+        view.select_all();
+        view
+    }
+
+    fn select_all(&mut self) {
+        self.selected = self
+            .info
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| {
+                entry
+                    .as_ref()
+                    .is_some_and(|entry| entry.unavailable().is_none())
+            })
+            .map(|(row, _)| row + 1)
+            .collect();
+    }
+
+    fn items(&self) -> Vec<SelectedItem> {
+        self.selected
+            .iter()
+            .filter_map(|&index| {
+                let id = self.info.entries[index - 1].as_ref()?.id.clone()?;
+                Some(SelectedItem { index, id })
+            })
+            .collect()
+    }
+}
+
+enum PreviewView {
+    Playlist(PlaylistView),
+    Video(VideoInfo, Option<TextureHandle>),
+}
+
+fn duration(seconds: Option<f64>) -> String {
+    let Some(seconds) = seconds.filter(|s| s.is_finite() && *s >= 0.) else {
+        return String::new();
+    };
+    let seconds = seconds as u64;
+    if seconds >= 3600 {
+        format!(
+            "{}:{:02}:{:02}",
+            seconds / 3600,
+            seconds / 60 % 60,
+            seconds % 60
+        )
+    } else {
+        format!("{}:{:02}", seconds / 60, seconds % 60)
+    }
+}
+
 pub struct App {
     window: std::rc::Rc<egui_winit::winit::window::Window>,
     logo: TextureHandle,
@@ -142,11 +215,13 @@ pub struct App {
     audio: bool,
     height: Option<u32>,
     playlist: bool,
+    preview: Option<PreviewView>,
     page: Page,
     status: String,
     title: String,
     error: bool,
     progress: Option<f32>,
+    progress_stream: &'static str,
     last: Option<PathBuf>,
     busy: bool,
     stop: Arc<AtomicBool>,
@@ -192,6 +267,7 @@ impl App {
             ColorImage::from_rgba_unmultiplied([48, 48], rgba.as_raw()),
             TextureOptions::LINEAR,
         );
+        let playlist = is_playlist_link(&url);
         Self {
             window,
             logo,
@@ -201,12 +277,14 @@ impl App {
             url,
             audio: false,
             height: None,
-            playlist: false,
+            playlist,
+            preview: None,
             page: Page::Download,
             status,
             title: String::new(),
             error: invalid,
             progress: None,
+            progress_stream: "",
             last: None,
             busy: false,
             stop: Default::default(),
@@ -260,11 +338,27 @@ impl App {
                 return;
             }
         };
+        let playlist = self.playlist || is_playlist_link(&url);
+        let mut items = Vec::new();
+        if !preview
+            && playlist
+            && let Some(PreviewView::Playlist(view)) = &mut self.preview
+        {
+            items = view.items();
+            if items.is_empty() {
+                self.report("Hãy chọn ít nhất một video.".into(), true);
+                return;
+            }
+            view.requested = view.selected.clone();
+            view.saved.clear();
+            view.active = None;
+        }
         let req = Request {
             url,
             folder: self.folder.clone(),
             audio: self.audio,
-            playlist: self.playlist,
+            playlist,
+            items,
             height: self.height,
         };
         self.last = None;
@@ -292,23 +386,70 @@ impl App {
     }
     fn events(&mut self, ctx: &Context) {
         while let Ok(e) = self.rx.try_recv() {
-            if self.stop.load(Ordering::Relaxed) && matches!(e, Event::Note(_) | Event::Percent(_))
+            if self.stop.load(Ordering::Relaxed)
+                && matches!(
+                    e,
+                    Event::Note(_) | Event::Percent(..) | Event::Item(_) | Event::Preview(..)
+                )
             {
                 continue;
             }
             match e {
                 Event::Note(s) => self.status = s,
-                Event::Title(s) => self.title = s,
-                Event::Percent(p) => {
-                    self.progress = Some(p);
-                    self.status = if p >= 1. {
-                        "Đang hoàn thiện tệp…"
-                    } else {
-                        "Đang tải xuống…"
-                    }
-                    .into();
+                Event::Preview(preview, thumbnail) => {
+                    self.preview = Some(match preview {
+                        Preview::Playlist(info) => {
+                            self.playlist = true;
+                            PreviewView::Playlist(PlaylistView::new(info))
+                        }
+                        Preview::Video(info) => {
+                            self.playlist = false;
+                            let thumbnail = thumbnail.map(|rgba| {
+                                ctx.load_texture(
+                                    "video-preview",
+                                    ColorImage::from_rgba_unmultiplied(
+                                        [rgba.width() as usize, rgba.height() as usize],
+                                        rgba.as_raw(),
+                                    ),
+                                    TextureOptions::LINEAR,
+                                )
+                            });
+                            PreviewView::Video(info, thumbnail)
+                        }
+                    });
                 }
-                Event::File(p) => self.last = Some(p),
+                Event::Item(item) => {
+                    self.progress = None;
+                    self.report("Đang chuẩn bị video…".into(), false);
+                    if let Some(PreviewView::Playlist(view)) = &mut self.preview {
+                        view.active = item.playlist_index;
+                    }
+                    self.title = match (item.playlist_autonumber, item.n_entries) {
+                        (Some(number), Some(total)) => {
+                            format!("Video {number}/{total} · {}", item.title)
+                        }
+                        (Some(number), None) => format!("Video {number} · {}", item.title),
+                        _ => item.title,
+                    };
+                }
+                Event::Percent(percent, stream) => {
+                    self.progress = Some(percent);
+                    self.progress_stream = stream;
+                    self.status = if percent >= 1. {
+                        format!("Đã tải {stream}. Đang xử lý…")
+                    } else {
+                        format!("Đang tải {stream}…")
+                    };
+                }
+                Event::File(file) => {
+                    self.progress = None;
+                    if let Some(PreviewView::Playlist(view)) = &mut self.preview
+                        && let Some(index) = file.playlist_index
+                    {
+                        view.saved.insert(index);
+                    }
+                    self.last = Some(file.filepath);
+                }
                 Event::UpdateAvailable(update) => {
                     self.busy = false;
                     if self.stop.load(Ordering::Relaxed) {
@@ -353,6 +494,12 @@ impl App {
         }
     }
     fn form(&mut self, ui: &mut Ui, ctx: &Context) {
+        ui.add_enabled_ui(!self.busy, |ui| self.link_controls(ui, ctx));
+        self.preview_panel(ui);
+        ui.add_enabled_ui(!self.busy, |ui| self.download_options(ui));
+    }
+
+    fn link_controls(&mut self, ui: &mut Ui, ctx: &Context) {
         ui.label(bold("Tải xuống", 36.));
         ui.add_space(12.);
         ui.label(bold("Liên kết YouTube", 16.));
@@ -365,6 +512,8 @@ impl App {
                     .margin(Margin::symmetric(10, 8)),
             );
             if response.changed() {
+                self.playlist = is_playlist_link(&self.url);
+                self.preview = None;
                 self.title.clear();
                 self.last = None;
                 self.report("Sẵn sàng".into(), false);
@@ -373,6 +522,8 @@ impl App {
                 match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
                     Ok(v) => {
                         self.url = v.trim().into();
+                        self.playlist = is_playlist_link(&self.url);
+                        self.preview = None;
                         self.title.clear();
                         self.last = None;
                         self.report("Đã dán liên kết.".into(), false);
@@ -385,54 +536,40 @@ impl App {
             }
         });
         ui.horizontal_wrapped(|ui| {
-            if ui.checkbox(&mut self.playlist, "Tải cả playlist").changed() {
+            if is_playlist_link(&self.url) {
+                ui.label(quiet("Liên kết playlist"));
+            } else if ui.checkbox(&mut self.playlist, "Tải playlist").changed() {
+                self.preview = None;
                 self.title.clear();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.link("Xem thông tin").clicked() {
+                let label = if self.playlist {
+                    "Xem playlist"
+                } else {
+                    "Xem thông tin"
+                };
+                if ui.add(btn(label)).clicked() {
                     self.start(ctx, true);
                 }
             });
         });
+    }
+
+    fn download_options(&mut self, ui: &mut Ui) {
         ui.add_space(9.);
         ui.separator();
         ui.add_space(8.);
-        ui.columns(2, |cols| {
-            cols[0].label(bold("Định dạng", 16.));
-            cols[0].horizontal(|ui| {
-                for (value, name) in [(false, "Video MP4"), (true, "MP3")] {
-                    let b = if self.audio == value {
-                        Button::new(RichText::new(name).size(14.).color(C::WHITE))
-                            .min_size(vec2(0., 34.))
-                            .fill(INK)
-                            .corner_radius(6)
-                    } else {
-                        btn(name)
-                    };
-                    if ui.add(b).clicked() {
-                        self.audio = value;
-                    }
-                }
-            });
-            cols[1].label(bold("Chất lượng", 16.));
-            if self.audio {
-                cols[1].label(quiet("Âm thanh MP3"));
-            } else {
-                ComboBox::from_id_salt("quality")
-                    .width(cols[1].available_width())
-                    .selected_text(
-                        self.height
-                            .map(|h| format!("Tối đa {h}p"))
-                            .unwrap_or("Cao nhất".into()),
-                    )
-                    .show_ui(&mut cols[1], |ui| {
-                        ui.selectable_value(&mut self.height, None, "Cao nhất");
-                        for h in [2160, 1440, 1080, 720, 480, 360] {
-                            ui.selectable_value(&mut self.height, Some(h), format!("Tối đa {h}p"));
-                        }
-                    });
+        if matches!(self.preview, Some(PreviewView::Playlist(_))) {
+            if !self.audio {
+                self.quality(ui);
             }
-        });
+        } else {
+            ui.columns(2, |cols| {
+                cols[0].label(bold("Định dạng", 16.));
+                cols[0].horizontal(|ui| self.format_buttons(ui));
+                self.quality(&mut cols[1]);
+            });
+        }
         ui.add_space(12.);
         ui.label(bold("Thư mục lưu", 16.));
         ui.horizontal(|ui| {
@@ -466,26 +603,240 @@ impl App {
                 self.folder(p);
             }
         });
-        ui.add_space(18.);
-        let label = if self.playlist {
-            "Tải playlist"
-        } else if self.audio {
-            "Tải MP3"
+    }
+
+    fn format_buttons(&mut self, ui: &mut Ui) {
+        for (audio, name) in [(false, "Video MP4"), (true, "MP3")] {
+            let button = if self.audio == audio {
+                Button::new(RichText::new(name).size(14.).color(C::WHITE))
+                    .min_size(vec2(0., 34.))
+                    .fill(INK)
+                    .corner_radius(6)
+            } else {
+                btn(name)
+            };
+            if ui.add(button).clicked() {
+                self.audio = audio;
+            }
+        }
+    }
+
+    fn quality(&mut self, ui: &mut Ui) {
+        ui.label(bold("Chất lượng", 16.));
+        if self.audio {
+            ui.label(quiet("Âm thanh MP3"));
         } else {
-            "Tải video"
+            ComboBox::from_id_salt("quality")
+                .width(ui.available_width())
+                .selected_text(
+                    self.height
+                        .map(|h| format!("Tối đa {h}p"))
+                        .unwrap_or("Cao nhất".into()),
+                )
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.height, None, "Cao nhất");
+                    for h in [2160, 1440, 1080, 720, 480, 360] {
+                        ui.selectable_value(&mut self.height, Some(h), format!("Tối đa {h}p"));
+                    }
+                });
+        }
+    }
+
+    fn download_button(&mut self, ui: &mut Ui, ctx: &Context) {
+        let selection = match &self.preview {
+            Some(PreviewView::Playlist(view)) => Some(view.selected.len()),
+            _ => None,
+        };
+        let label = if let Some(count) = selection {
+            format!("Tải {count} video đã chọn")
+        } else if self.playlist {
+            "Tải playlist".into()
+        } else if self.audio {
+            "Tải MP3".into()
+        } else {
+            "Tải video".into()
         };
         if ui
-            .add_sized(
-                [ui.available_width(), 46.],
-                Button::new(bold(label, 18.).color(C::WHITE))
-                    .fill(RED)
-                    .corner_radius(7),
-            )
+            .add_enabled_ui(!self.busy && selection != Some(0), |ui| {
+                ui.add_sized(
+                    [ui.available_width(), 46.],
+                    Button::new(bold(&label, 18.).color(C::WHITE))
+                        .fill(RED)
+                        .corner_radius(7),
+                )
+            })
+            .inner
             .clicked()
         {
             self.start(ctx, false);
         }
     }
+
+    fn preview_panel(&mut self, ui: &mut Ui) {
+        let Some(preview) = &mut self.preview else {
+            return;
+        };
+        ui.add_space(8.);
+        ui.separator();
+        ui.add_space(6.);
+        match preview {
+            PreviewView::Video(info, image) => {
+                ui.horizontal(|ui| {
+                    if let Some(image) = image {
+                        ui.add(Image::new(&*image).fit_to_exact_size(vec2(104., 78.)));
+                    }
+                    ui.vertical(|ui| {
+                        let name = info.title.as_deref().unwrap_or("Video YouTube");
+                        ui.add(Label::new(bold(name, 17.)).truncate())
+                            .on_hover_text(name);
+                        let mut details = Vec::new();
+                        if let Some(channel) = info.channel.as_ref().or(info.uploader.as_ref()) {
+                            details.push(channel.clone());
+                        }
+                        if info.duration.is_some() {
+                            details.push(duration(info.duration));
+                        }
+                        if let Some(date) = info.upload_date.as_deref()
+                            && let (Some(year), Some(month), Some(day)) =
+                                (date.get(..4), date.get(4..6), date.get(6..8))
+                        {
+                            details.push(format!("{day}/{month}/{year}"));
+                        }
+                        if !details.is_empty() {
+                            ui.label(quiet(&details.join(" · ")));
+                        }
+                    });
+                });
+            }
+            PreviewView::Playlist(view) => {
+                let name = view.info.title.as_deref().unwrap_or("Playlist YouTube");
+                ui.add(Label::new(bold(name, 19.)).truncate())
+                    .on_hover_text(name);
+                let count = view.info.playlist_count.unwrap_or(view.info.entries.len());
+                let selected = view.selected.len();
+                let details = format!("{count} video · Đã chọn {selected}");
+                let channel = view
+                    .info
+                    .channel
+                    .as_deref()
+                    .or(view.info.uploader.as_deref());
+                let details = match channel {
+                    Some(channel) => format!("{channel} · {details}"),
+                    None => details,
+                };
+                ui.add(Label::new(quiet(&details)).truncate())
+                    .on_hover_text(&details);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!self.busy && count != 0, btn("Chọn tất cả"))
+                        .clicked()
+                    {
+                        view.select_all();
+                        ui.ctx().request_repaint();
+                    }
+                    if ui
+                        .add_enabled(!self.busy && selected != 0, btn("Bỏ chọn hết"))
+                        .clicked()
+                    {
+                        view.selected.clear();
+                        ui.ctx().request_repaint();
+                    }
+                });
+                if view.info.entries.is_empty() {
+                    ui.label(quiet("Playlist không có video hiển thị."));
+                    return;
+                }
+                let stop = self.stop.load(Ordering::Relaxed);
+                let active = view.active;
+                let progress = self.progress;
+                ui.separator();
+                ScrollArea::vertical()
+                    .id_salt("playlist-items")
+                    .max_height(150.)
+                    .auto_shrink([false, true])
+                    .show_rows(ui, 34., view.info.entries.len(), |ui, rows| {
+                        for row in rows {
+                            let index = row + 1;
+                            let entry = view.info.entries[row].as_ref();
+                            let unavailable =
+                                entry.map_or(Some("Không khả dụng"), PlaylistEntry::unavailable);
+                            let detail = if let Some(reason) = unavailable {
+                                reason.into()
+                            } else if view.saved.contains(&index) {
+                                "Đã lưu".into()
+                            } else if self.busy && active == Some(index) {
+                                match progress {
+                                    Some(p) => {
+                                        format!("{:.0}% · {}", p * 100., self.progress_stream)
+                                    }
+                                    None => "Đang chuẩn bị…".into(),
+                                }
+                            } else if view.requested.contains(&index) {
+                                if self.busy && active.is_none_or(|current| index > current) {
+                                    "Chờ tải".into()
+                                } else if stop {
+                                    "Chưa tải".into()
+                                } else {
+                                    "Chưa lưu".into()
+                                }
+                            } else {
+                                duration(entry.and_then(|entry| entry.duration))
+                            };
+                            let title = entry
+                                .and_then(|entry| entry.title.as_deref())
+                                .unwrap_or("Video không có tiêu đề");
+                            ui.push_id(index, |ui| {
+                                ui.horizontal(|ui| {
+                                    let mut checked = view.selected.contains(&index);
+                                    let width = if detail.is_empty() {
+                                        ui.available_width()
+                                    } else {
+                                        (ui.available_width() - 153.).max(40.)
+                                    };
+                                    ui.allocate_ui_with_layout(
+                                        vec2(width, 34.),
+                                        Layout::left_to_right(Align::Center),
+                                        |ui| {
+                                            ui.set_width(width);
+                                            ui.style_mut().wrap_mode = Some(TextWrapMode::Truncate);
+                                            let response = ui
+                                                .add_enabled_ui(
+                                                    !self.busy && unavailable.is_none(),
+                                                    |ui| {
+                                                        ui.add(Checkbox::new(
+                                                            &mut checked,
+                                                            format!("{index}. {title}"),
+                                                        ))
+                                                    },
+                                                )
+                                                .inner
+                                                .on_hover_text(title);
+                                            if response.changed() {
+                                                ui.ctx().request_repaint();
+                                                if checked {
+                                                    view.selected.insert(index);
+                                                } else {
+                                                    view.selected.remove(&index);
+                                                }
+                                            }
+                                        },
+                                    );
+                                    if !detail.is_empty() {
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                ui.add(Label::new(quiet(&detail)).truncate());
+                                            },
+                                        );
+                                    }
+                                });
+                            });
+                        }
+                    });
+            }
+        }
+    }
+
     fn settings(&mut self, ui: &mut Ui, ctx: &Context) {
         ui.horizontal(|ui| {
             ui.label(bold("Cài đặt", 34.));
@@ -747,15 +1098,35 @@ impl App {
                         top: 10,
                         ..Margin::ZERO
                     }))
-                    .show_inside(ui, |ui| self.activity(ui));
+                    .show_inside(ui, |ui| {
+                        if self.page == Page::Download
+                            && matches!(self.preview, Some(PreviewView::Playlist(_)))
+                            && !self.busy
+                        {
+                            ui.horizontal(|ui| {
+                                self.format_buttons(ui);
+                                self.download_button(ui, ctx);
+                            });
+                            ui.add_space(3.);
+                        }
+                        self.activity(ui);
+                    });
                 ScrollArea::vertical()
                     .id_salt("page")
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
-                        ui.add_enabled_ui(!self.busy, |ui| match self.page {
-                            Page::Download => self.form(ui, ctx),
-                            Page::Settings => self.settings(ui, ctx),
-                        });
+                        match self.page {
+                            Page::Download => {
+                                self.form(ui, ctx);
+                                if !matches!(self.preview, Some(PreviewView::Playlist(_))) {
+                                    ui.add_space(18.);
+                                    self.download_button(ui, ctx);
+                                }
+                            }
+                            Page::Settings => {
+                                ui.add_enabled_ui(!self.busy, |ui| self.settings(ui, ctx));
+                            }
+                        }
                         ui.add_space(12.);
                     });
             });

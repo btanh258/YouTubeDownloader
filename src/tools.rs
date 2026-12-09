@@ -40,7 +40,7 @@ pub struct Transfer<'a> {
 }
 
 impl Transfer<'_> {
-    fn check(&self) -> Result<()> {
+    pub fn check(&self) -> Result<()> {
         if self.stop.load(Ordering::Relaxed) {
             return Err(Cancelled.into());
         }
@@ -114,6 +114,22 @@ impl Transfer<'_> {
             }
             thread::sleep(Duration::from_millis(120));
         }
+    }
+
+    pub fn thumbnail(&self, video_id: &str) -> Option<image::RgbaImage> {
+        let bytes = self
+            .get(&format!("https://i.ytimg.com/vi/{video_id}/default.jpg"))
+            .ok()?;
+        if bytes.len() > 512 * 1024 {
+            return None;
+        }
+        let mut reader =
+            image::ImageReader::with_format(io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(320);
+        limits.max_image_height = Some(240);
+        reader.limits(limits);
+        Some(reader.decode().ok()?.into_rgba8())
     }
 
     fn get(&self, url: &str) -> Result<Vec<u8>> {
