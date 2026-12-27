@@ -44,7 +44,7 @@ pub fn is_video_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct VideoInfo {
     pub id: String,
     pub title: Option<String>,
@@ -54,7 +54,7 @@ pub struct VideoInfo {
     pub upload_date: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct PlaylistEntry {
     pub id: Option<String>,
     pub title: Option<String>,
@@ -76,7 +76,7 @@ impl PlaylistEntry {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Clone)]
 pub struct PlaylistInfo {
     pub title: Option<String>,
     pub channel: Option<String>,
@@ -85,8 +85,7 @@ pub struct PlaylistInfo {
     pub entries: Vec<Option<PlaylistEntry>>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug)]
 pub enum Preview {
     Playlist(PlaylistInfo),
     Video(VideoInfo),
@@ -139,6 +138,18 @@ pub struct Request {
     pub audio: bool,
     pub height: Option<u32>,
 }
+// Limit concurrent fragments, not the number of videos downloaded at once.
+fn fragment_workers(cores: usize, audio: bool, playlist: bool) -> usize {
+    let limit = if audio {
+        2
+    } else if playlist {
+        3
+    } else {
+        4
+    };
+    cores.div_ceil(2).clamp(1, limit)
+}
+
 impl Request {
     pub fn args(&self) -> Vec<String> {
         let mut args = vec![
@@ -182,11 +193,12 @@ impl Request {
                 "--print",
                 r#"after_move:FILE %(.{playlist_index,filepath})j"#,
                 "-N",
-                "4",
-                "-P",
             ]
             .map(String::from),
         );
+        let cores = std::thread::available_parallelism().map_or(2, usize::from);
+        args.push(fragment_workers(cores, self.audio, self.playlist).to_string());
+        args.push("-P".into());
         args.push(self.folder.to_string_lossy().into_owned());
         args.push("-o".into());
         args.push(if self.playlist{"%(playlist_title,playlist,uploader)s/%(playlist_index)03d - %(title).160B [%(id)s].%(ext)s"}else{"%(title).160B [%(id)s].%(ext)s"}.into());
@@ -198,6 +210,14 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn fragment_limits() {
+        assert_eq!(fragment_workers(1, false, false), 1);
+        assert_eq!(fragment_workers(4, false, false), 2);
+        assert_eq!(fragment_workers(16, false, false), 4);
+        assert_eq!(fragment_workers(16, false, true), 3);
+        assert_eq!(fragment_workers(16, true, true), 2);
+    }
     #[test]
     fn protocol_preserves_playlist() {
         assert_eq!(

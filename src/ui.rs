@@ -19,21 +19,47 @@ use std::{
     thread,
 };
 
-const PAPER: C = C::from_rgb(249, 248, 244);
-const INK: C = C::from_rgb(35, 34, 31);
-const MUTED: C = C::from_rgb(100, 98, 91);
-const RED: C = C::from_rgb(185, 52, 38);
-const LINE: C = C::from_rgb(211, 209, 200);
+mod buttons;
+mod cache;
+use buttons::{Icon, Kind, button};
+mod theme;
+mod titlebar;
+
 fn bold(s: &str, size: f32) -> RichText {
     RichText::new(s).font(FontId::new(size, FontFamily::Name("display".into())))
 }
 fn quiet(s: &str) -> RichText {
-    RichText::new(s).size(14.).color(MUTED)
+    RichText::new(s).size(14.).weak()
 }
 fn btn(s: &str) -> Button<'static> {
-    Button::new(RichText::new(s.to_owned()).size(14.).color(INK))
+    Button::new(RichText::new(s.to_owned()).size(14.))
         .min_size(vec2(0., 34.))
-        .corner_radius(6)
+        .corner_radius(8)
+}
+fn check<'a>(ui: &mut Ui, checked: &'a mut bool, label: impl IntoAtoms<'a>) -> Response {
+    ui.scope(|ui| {
+        let selected = *checked;
+        let color = ui.visuals().hyperlink_color;
+        let bg = ui.visuals().selection.bg_fill;
+        let edge = ui.visuals().weak_text_color();
+        let widgets = &mut ui.visuals_mut().widgets;
+        for w in [
+            &mut widgets.inactive,
+            &mut widgets.hovered,
+            &mut widgets.active,
+        ] {
+            w.corner_radius = 4.into();
+            if selected {
+                w.bg_fill = bg;
+                w.bg_stroke.color = color;
+                w.fg_stroke = Stroke::new(2.0_f32, color);
+            } else {
+                w.bg_stroke.color = edge;
+            }
+        }
+        ui.checkbox(checked, label)
+    })
+    .inner
 }
 fn setup(ctx: &Context) {
     let mut fonts = FontDefinitions::default();
@@ -62,33 +88,7 @@ fn setup(ctx: &Context) {
         .families
         .insert(FontFamily::Name("display".into()), display);
     ctx.set_fonts(fonts);
-    ctx.set_theme(Theme::Light);
-    let mut s = (*ctx.style()).clone();
-    s.visuals = Visuals::light();
-    s.visuals.panel_fill = PAPER;
-    s.visuals.window_fill = PAPER;
-    s.visuals.hyperlink_color = RED;
-    s.visuals.override_text_color = Some(INK);
-    s.visuals.extreme_bg_color = C::WHITE;
-    for (w, bg) in [
-        (&mut s.visuals.widgets.inactive, PAPER),
-        (&mut s.visuals.widgets.hovered, C::from_rgb(236, 233, 225)),
-        (&mut s.visuals.widgets.active, C::from_rgb(225, 220, 211)),
-    ] {
-        w.weak_bg_fill = bg;
-        w.bg_fill = bg;
-        w.bg_stroke = Stroke::new(1.0_f32, LINE);
-        w.fg_stroke = Stroke::new(1.5_f32, INK);
-        w.corner_radius = 6.into();
-    }
-    s.visuals.selection.bg_fill = C::from_rgb(250, 214, 202);
-    s.visuals.selection.stroke = Stroke::new(1.5_f32, RED);
-    s.spacing.item_spacing = vec2(9., 7.);
-    s.spacing.button_padding = vec2(12., 6.);
-    s.spacing.interact_size.y = 34.;
-    s.text_styles
-        .insert(TextStyle::Body, FontId::proportional(15.));
-    ctx.set_style_of(Theme::Light, s);
+    theme::setup(ctx);
 }
 #[derive(PartialEq)]
 enum Page {
@@ -137,7 +137,7 @@ impl Confirmation {
 }
 
 struct PlaylistView {
-    info: PlaylistInfo,
+    info: Arc<PlaylistInfo>,
     selected: BTreeSet<usize>,
     requested: BTreeSet<usize>,
     saved: BTreeSet<usize>,
@@ -145,7 +145,7 @@ struct PlaylistView {
 }
 
 impl PlaylistView {
-    fn new(info: PlaylistInfo) -> Self {
+    fn new(info: Arc<PlaylistInfo>) -> Self {
         let mut view = Self {
             info,
             selected: BTreeSet::new(),
@@ -155,6 +155,19 @@ impl PlaylistView {
         };
         view.select_all();
         view
+    }
+
+    fn append(&mut self, batch: PlaylistInfo) {
+        let offset = self.info.entries.len();
+        for (pos, row) in batch.entries.iter().enumerate() {
+            if row
+                .as_ref()
+                .is_some_and(|entry| entry.unavailable().is_none())
+            {
+                self.selected.insert(offset + pos + 1);
+            }
+        }
+        Arc::make_mut(&mut self.info).entries.extend(batch.entries);
     }
 
     fn select_all(&mut self) {
@@ -208,6 +221,7 @@ fn duration(seconds: Option<f64>) -> String {
 pub struct App {
     window: std::rc::Rc<egui_winit::winit::window::Window>,
     logo: TextureHandle,
+    caption: Option<(Pos2, f32)>,
     root: PathBuf,
     cfg: Config,
     folder: PathBuf,
@@ -216,6 +230,9 @@ pub struct App {
     height: Option<u32>,
     playlist: bool,
     preview: Option<PreviewView>,
+    pending_preview: Option<cache::Key>,
+    previews: cache::PreviewCache,
+    wake: Arc<dyn Fn() + Send + Sync>,
     page: Page,
     status: String,
     title: String,
@@ -236,6 +253,7 @@ impl App {
         ctx: &Context,
         root: PathBuf,
         initial: Launch,
+        wake: Arc<dyn Fn() + Send + Sync>,
         window: std::rc::Rc<egui_winit::winit::window::Window>,
     ) -> Self {
         setup(ctx);
@@ -271,6 +289,7 @@ impl App {
         Self {
             window,
             logo,
+            caption: None,
             root,
             cfg,
             folder,
@@ -279,6 +298,9 @@ impl App {
             height: None,
             playlist,
             preview: None,
+            pending_preview: None,
+            previews: Default::default(),
+            wake,
             page: Page::Download,
             status,
             title: String::new(),
@@ -301,7 +323,6 @@ impl App {
     }
     fn begin(
         &mut self,
-        ctx: &Context,
         label: &str,
         work: impl FnOnce(PathBuf, Arc<AtomicBool>, Notify) -> anyhow::Result<()> + Send + 'static,
     ) {
@@ -314,11 +335,12 @@ impl App {
         self.progress = None;
         self.report(label.into(), false);
         let tx = self.tx.clone();
-        let ctx = ctx.clone();
+        let wake = self.wake.clone();
         let root = self.root.clone();
         let notify: Notify = Arc::new(move |e| {
-            let _ = tx.send(e);
-            ctx.request_repaint();
+            if tx.send(e).is_ok() {
+                wake();
+            }
         });
         thread::spawn(move || {
             if let Err(e) = work(root, stop, notify.clone()) {
@@ -330,7 +352,7 @@ impl App {
             }
         });
     }
-    fn start(&mut self, ctx: &Context, preview: bool) {
+    fn start(&mut self, preview: bool) {
         let url = match youtube_url(&self.url) {
             Ok(u) => u,
             Err(e) => {
@@ -339,6 +361,19 @@ impl App {
             }
         };
         let playlist = self.playlist || is_playlist_link(&url);
+        if preview {
+            let key = (url.clone(), playlist);
+            let refresh = matches!(self.preview, Some(PreviewView::Playlist(_)));
+            self.last = None;
+            self.title.clear();
+            self.preview = self.previews.lookup(&key, refresh);
+            if self.preview.is_some() {
+                self.playlist = matches!(self.preview, Some(PreviewView::Playlist(_)));
+                self.report("Đã lấy thông tin từ bộ nhớ đệm.".into(), false);
+                return;
+            }
+            self.pending_preview = Some(key);
+        }
         let mut items = Vec::new();
         if !preview
             && playlist
@@ -363,13 +398,12 @@ impl App {
         };
         self.last = None;
         self.title.clear();
-        self.begin(ctx, "Đang chuẩn bị…", move |p, stop, n| {
+        self.begin("Đang chuẩn bị…", move |p, stop, n| {
             download::run(&p, req, preview, stop, n)
         });
     }
-    fn check_update(&mut self, ctx: &Context, kind: tools::UpdateKind) {
+    fn check_update(&mut self, kind: tools::UpdateKind) {
         self.begin(
-            ctx,
             &format!("Đang kiểm tra {}…", kind.name()),
             move |root, stop, notify| {
                 let job = tools::Transfer {
@@ -384,7 +418,7 @@ impl App {
             },
         );
     }
-    fn events(&mut self, ctx: &Context) {
+    pub fn events(&mut self, ctx: &Context) -> bool {
         while let Ok(e) = self.rx.try_recv() {
             if self.stop.load(Ordering::Relaxed)
                 && matches!(
@@ -396,27 +430,32 @@ impl App {
             }
             match e {
                 Event::Note(s) => self.status = s,
-                Event::Preview(preview, thumbnail) => {
-                    self.preview = Some(match preview {
-                        Preview::Playlist(info) => {
-                            self.playlist = true;
-                            PreviewView::Playlist(PlaylistView::new(info))
-                        }
-                        Preview::Video(info) => {
-                            self.playlist = false;
-                            let thumbnail = thumbnail.map(|rgba| {
-                                ctx.load_texture(
-                                    "video-preview",
-                                    ColorImage::from_rgba_unmultiplied(
-                                        [rgba.width() as usize, rgba.height() as usize],
-                                        rgba.as_raw(),
-                                    ),
-                                    TextureOptions::LINEAR,
-                                )
-                            });
-                            PreviewView::Video(info, thumbnail)
-                        }
+                Event::Preview(Preview::Playlist(batch), _) => {
+                    self.playlist = true;
+                    if let Some(PreviewView::Playlist(view)) = &mut self.preview {
+                        view.append(batch);
+                    } else {
+                        self.preview =
+                            Some(PreviewView::Playlist(PlaylistView::new(Arc::new(batch))));
+                    }
+                    if let Some(PreviewView::Playlist(view)) = &self.preview {
+                        self.status =
+                            format!("Đã đọc {} mục trong playlist…", view.info.entries.len());
+                    }
+                }
+                Event::Preview(Preview::Video(info), thumbnail) => {
+                    self.playlist = false;
+                    let thumbnail = thumbnail.map(|rgba| {
+                        ctx.load_texture(
+                            "video-preview",
+                            ColorImage::from_rgba_unmultiplied(
+                                [rgba.width() as usize, rgba.height() as usize],
+                                rgba.as_raw(),
+                            ),
+                            TextureOptions::LINEAR,
+                        )
                     });
+                    self.preview = Some(PreviewView::Video(info, thumbnail));
                 }
                 Event::Item(item) => {
                     self.progress = None;
@@ -462,27 +501,33 @@ impl App {
                         self.confirmation = Some(Confirmation::Install(update));
                     }
                 }
-                Event::Updated => {
-                    self.busy = false;
-                    ctx.send_viewport_cmd(ViewportCommand::Close);
-                }
+                Event::Updated => return true,
                 Event::Done(s) => {
+                    if let Some(key) = self.pending_preview.take()
+                        && let Some(view) = &self.preview
+                        && !self.stop.load(Ordering::Relaxed)
+                    {
+                        self.previews.remember(key, view);
+                    }
                     self.busy = false;
                     self.progress = None;
                     self.report(s, false);
                 }
                 Event::Error(s) => {
+                    self.pending_preview = None;
                     self.busy = false;
                     self.progress = None;
                     self.report(s, true);
                 }
                 Event::Cancelled => {
+                    self.pending_preview = None;
                     self.busy = false;
                     self.progress = None;
                     self.report("Đã hủy.".into(), false);
                 }
             }
         }
+        self.close_after_job && !self.busy
     }
     fn folder(&mut self, p: PathBuf) {
         self.folder = p;
@@ -493,23 +538,37 @@ impl App {
             );
         }
     }
-    fn form(&mut self, ui: &mut Ui, ctx: &Context) {
-        ui.add_enabled_ui(!self.busy, |ui| self.link_controls(ui, ctx));
+    fn form(&mut self, ui: &mut Ui) {
+        ui.add_enabled_ui(!self.busy, |ui| self.link_controls(ui));
         self.preview_panel(ui);
         ui.add_enabled_ui(!self.busy, |ui| self.download_options(ui));
     }
 
-    fn link_controls(&mut self, ui: &mut Ui, ctx: &Context) {
-        ui.label(bold("Tải xuống", 36.));
-        ui.add_space(12.);
-        ui.label(bold("Liên kết YouTube", 16.));
-        ui.horizontal(|ui| {
-            let width = (ui.available_width() - 112.).max(80.);
+    fn link_controls(&mut self, ui: &mut Ui) {
+        let list = matches!(self.preview, Some(PreviewView::Playlist(_)));
+        if !list {
+            ui.label(bold("Tải xuống", 28.));
+            ui.add_space(9.);
+            ui.label(bold("Liên kết YouTube", 16.));
+        } else if buttons::field_row(ui, "Làm mới", Icon::Refresh, |ui| {
+            if is_playlist_link(&self.url) {
+                ui.label(bold("Liên kết playlist", 16.));
+            } else if check(ui, &mut self.playlist, "Tải playlist").changed() {
+                self.preview = None;
+                self.title.clear();
+            }
+        })
+        .on_hover_text("Tải lại danh sách và chọn tất cả video khả dụng")
+        .clicked()
+        {
+            self.start(true);
+        }
+        if buttons::field_row(ui, "Dán link", Icon::Paste, |ui| {
             let response = ui.add_sized(
-                [width, 40.],
+                [ui.available_width(), 40.],
                 TextEdit::singleline(&mut self.url)
                     .hint_text("Dán liên kết video hoặc playlist")
-                    .margin(Margin::symmetric(10, 8)),
+                    .margin(Margin::symmetric(12, 9)),
             );
             if response.changed() {
                 self.playlist = is_playlist_link(&self.url);
@@ -518,65 +577,62 @@ impl App {
                 self.last = None;
                 self.report("Sẵn sàng".into(), false);
             }
-            if ui.add_sized([100., 40.], btn("Dán link")).clicked() {
-                match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
-                    Ok(v) => {
-                        self.url = v.trim().into();
-                        self.playlist = is_playlist_link(&self.url);
-                        self.preview = None;
-                        self.title.clear();
-                        self.last = None;
-                        self.report("Đã dán liên kết.".into(), false);
-                    }
-                    Err(_) => self.report(
-                        "Clipboard chưa có văn bản. Hãy sao chép liên kết YouTube.".into(),
-                        true,
-                    ),
+        })
+        .clicked()
+        {
+            match arboard::Clipboard::new().and_then(|mut c| c.get_text()) {
+                Ok(v) => {
+                    self.url = v.trim().into();
+                    self.playlist = is_playlist_link(&self.url);
+                    self.preview = None;
+                    self.title.clear();
+                    self.last = None;
+                    self.report("Đã dán liên kết.".into(), false);
                 }
+                Err(_) => self.report(
+                    "Clipboard chưa có văn bản. Hãy sao chép liên kết YouTube.".into(),
+                    true,
+                ),
             }
-        });
-        ui.horizontal_wrapped(|ui| {
-            if is_playlist_link(&self.url) {
-                ui.label(quiet("Liên kết playlist"));
-            } else if ui.checkbox(&mut self.playlist, "Tải playlist").changed() {
-                self.preview = None;
-                self.title.clear();
-            }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let label = if self.playlist {
-                    "Xem playlist"
-                } else {
-                    "Xem thông tin"
-                };
-                if ui.add(btn(label)).clicked() {
-                    self.start(ctx, true);
+        }
+        if !list {
+            let label = if self.playlist {
+                "Xem playlist"
+            } else {
+                "Xem thông tin"
+            };
+            if buttons::field_row(ui, label, Icon::Preview, |ui| {
+                if is_playlist_link(&self.url) {
+                    ui.label(quiet("Liên kết playlist"));
+                } else if check(ui, &mut self.playlist, "Tải playlist").changed() {
+                    self.preview = None;
+                    self.title.clear();
                 }
-            });
-        });
+            })
+            .clicked()
+            {
+                self.start(true);
+            }
+        }
     }
 
     fn download_options(&mut self, ui: &mut Ui) {
-        ui.add_space(9.);
+        // The completed-file actions and title take two extra footer rows.
+        let compact = self.last.is_some() || matches!(self.preview, Some(PreviewView::Playlist(_)));
+        ui.add_space(if compact { 2. } else { 10. });
         ui.separator();
-        ui.add_space(8.);
-        if matches!(self.preview, Some(PreviewView::Playlist(_))) {
-            if !self.audio {
-                self.quality(ui);
-            }
-        } else {
-            ui.columns(2, |cols| {
-                cols[0].label(bold("Định dạng", 16.));
-                cols[0].horizontal(|ui| self.format_buttons(ui));
-                self.quality(&mut cols[1]);
-            });
-        }
-        ui.add_space(12.);
+        ui.add_space(if compact { 4. } else { 10. });
+        ui.columns(2, |cols| {
+            cols[0].label(bold("Định dạng", 16.));
+            cols[0].horizontal(|ui| self.format_buttons(ui));
+            self.quality(&mut cols[1]);
+        });
+        ui.add_space(if compact { 4. } else { 12. });
         ui.label(bold("Thư mục lưu", 16.));
-        ui.horizontal(|ui| {
-            let width = (ui.available_width() - 108.).max(90.);
+        if buttons::field_row(ui, "Duyệt…", Icon::Folder, |ui| {
             let mut selected = None;
             ComboBox::from_id_salt("folder")
-                .width(width)
+                .width(ui.available_width())
                 .truncate()
                 .selected_text(self.folder.display().to_string())
                 .show_ui(ui, |ui| {
@@ -590,42 +646,47 @@ impl App {
                             selected = Some(p.clone());
                         }
                     }
-                });
+                })
+                .response
+                .on_hover_text(self.folder.display().to_string());
             if let Some(p) = selected {
                 self.folder(p);
             }
-            if ui.add_sized([98., 34.], btn("Duyệt…")).clicked()
-                && let Some(p) = rfd::FileDialog::new()
-                    .set_parent(self.window.as_ref())
-                    .set_directory(&self.folder)
-                    .pick_folder()
-            {
-                self.folder(p);
-            }
-        });
+        })
+        .clicked()
+            && let Some(p) = rfd::FileDialog::new()
+                .set_parent(self.window.as_ref())
+                .set_directory(&self.folder)
+                .pick_folder()
+        {
+            self.folder(p);
+        }
     }
 
     fn format_buttons(&mut self, ui: &mut Ui) {
-        for (audio, name) in [(false, "Video MP4"), (true, "MP3")] {
-            let button = if self.audio == audio {
-                Button::new(RichText::new(name).size(14.).color(C::WHITE))
-                    .min_size(vec2(0., 34.))
-                    .fill(INK)
-                    .corner_radius(6)
-            } else {
-                btn(name)
-            };
-            if ui.add(button).clicked() {
+        let gap = 6.;
+        ui.spacing_mut().item_spacing.x = gap;
+        let width = (ui.available_width() - gap) / 2.;
+        let video = if width < 119. { "MP4" } else { "Video MP4" };
+        for (audio, name, icon) in [(false, video, Icon::Video), (true, "MP3", Icon::Audio)] {
+            let selected = self.audio == audio;
+            let r = ui.add(button(name, icon, Kind::Format(selected), vec2(width, 40.)));
+            if r.clicked() {
                 self.audio = audio;
             }
         }
     }
 
     fn quality(&mut self, ui: &mut Ui) {
-        ui.label(bold("Chất lượng", 16.));
+        ui.spacing_mut().interact_size.y = 40.;
         if self.audio {
-            ui.label(quiet("Âm thanh MP3"));
+            ui.label(bold("Nội dung", 16.));
+            ui.horizontal(|ui| {
+                ui.set_min_height(40.);
+                ui.label(quiet("Chỉ lưu âm thanh"));
+            });
         } else {
+            ui.label(bold("Chất lượng", 16.));
             ComboBox::from_id_salt("quality")
                 .width(ui.available_width())
                 .selected_text(
@@ -642,13 +703,19 @@ impl App {
         }
     }
 
-    fn download_button(&mut self, ui: &mut Ui, ctx: &Context) {
+    fn download_button(&mut self, ui: &mut Ui) {
         let selection = match &self.preview {
             Some(PreviewView::Playlist(view)) => Some(view.selected.len()),
             _ => None,
         };
         let label = if let Some(count) = selection {
-            format!("Tải {count} video đã chọn")
+            if count == 0 {
+                "Chọn video để tải".into()
+            } else if self.audio {
+                format!("Tải {count} tệp MP3")
+            } else {
+                format!("Tải {count} video đã chọn")
+            }
         } else if self.playlist {
             "Tải playlist".into()
         } else if self.audio {
@@ -658,17 +725,17 @@ impl App {
         };
         if ui
             .add_enabled_ui(!self.busy && selection != Some(0), |ui| {
-                ui.add_sized(
-                    [ui.available_width(), 46.],
-                    Button::new(bold(&label, 18.).color(C::WHITE))
-                        .fill(RED)
-                        .corner_radius(7),
-                )
+                ui.add(button(
+                    &label,
+                    Icon::Download,
+                    Kind::Primary,
+                    vec2(ui.available_width(), 46.),
+                ))
             })
             .inner
             .clicked()
         {
-            self.start(ctx, false);
+            self.start(false);
         }
     }
 
@@ -676,16 +743,24 @@ impl App {
         let Some(preview) = &mut self.preview else {
             return;
         };
-        ui.add_space(8.);
+        ui.add_space(4.);
         ui.separator();
-        ui.add_space(6.);
+        ui.add_space(3.);
         match preview {
             PreviewView::Video(info, image) => {
                 ui.horizontal(|ui| {
+                    let has_image = image.is_some();
                     if let Some(image) = image {
-                        ui.add(Image::new(&*image).fit_to_exact_size(vec2(104., 78.)));
+                        ui.add(
+                            Image::new(&*image)
+                                .fit_to_exact_size(vec2(120., 90.))
+                                .corner_radius(8),
+                        );
                     }
                     ui.vertical(|ui| {
+                        if has_image {
+                            ui.add_space(18.);
+                        }
                         let name = info.title.as_deref().unwrap_or("Video YouTube");
                         ui.add(Label::new(bold(name, 17.)).truncate())
                             .on_hover_text(name);
@@ -703,15 +778,14 @@ impl App {
                             details.push(format!("{day}/{month}/{year}"));
                         }
                         if !details.is_empty() {
-                            ui.label(quiet(&details.join(" · ")));
+                            let details = details.join(" · ");
+                            ui.add(Label::new(quiet(&details)).truncate())
+                                .on_hover_text(details);
                         }
                     });
                 });
             }
             PreviewView::Playlist(view) => {
-                let name = view.info.title.as_deref().unwrap_or("Playlist YouTube");
-                ui.add(Label::new(bold(name, 19.)).truncate())
-                    .on_hover_text(name);
                 let count = view.info.playlist_count.unwrap_or(view.info.entries.len());
                 let selected = view.selected.len();
                 let details = format!("{count} video · Đã chọn {selected}");
@@ -724,23 +798,37 @@ impl App {
                     Some(channel) => format!("{channel} · {details}"),
                     None => details,
                 };
-                ui.add(Label::new(quiet(&details)).truncate())
-                    .on_hover_text(&details);
                 ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!self.busy && count != 0, btn("Chọn tất cả"))
-                        .clicked()
-                    {
-                        view.select_all();
-                        ui.ctx().request_repaint();
-                    }
-                    if ui
-                        .add_enabled(!self.busy && selected != 0, btn("Bỏ chọn hết"))
-                        .clicked()
-                    {
-                        view.selected.clear();
-                        ui.ctx().request_repaint();
-                    }
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add_enabled(!self.busy && selected != 0, btn("Bỏ chọn hết"))
+                            .clicked()
+                        {
+                            view.selected.clear();
+                            ui.ctx().request_repaint();
+                        }
+                        if ui
+                            .add_enabled(!self.busy && count != 0, btn("Chọn tất cả"))
+                            .clicked()
+                        {
+                            view.select_all();
+                            ui.ctx().request_repaint();
+                        }
+                        ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                            ui.spacing_mut().item_spacing.y = 2.;
+                            let name = view.info.title.as_deref().unwrap_or("Playlist YouTube");
+                            ui.add(Label::new(bold(name, 18.)).truncate())
+                                .on_hover_text(name);
+                            let compact = format!("{count} video · Đã chọn {selected}");
+                            let subtitle = if ui.available_width() < 270. {
+                                &compact
+                            } else {
+                                &details
+                            };
+                            ui.add(Label::new(quiet(subtitle)).truncate())
+                                .on_hover_text(&details);
+                        });
+                    });
                 });
                 if view.info.entries.is_empty() {
                     ui.label(quiet("Playlist không có video hiển thị."));
@@ -750,9 +838,16 @@ impl App {
                 let active = view.active;
                 let progress = self.progress;
                 ui.separator();
+                // Leave room for the format, quality and folder fields, then
+                // fit whole rows so the last checkbox is not cut in half.
+                let gap = ui.spacing().item_spacing.y;
+                let pitch = 34. + gap;
+                let rows = ((ui.available_height() - 177. + gap) / pitch)
+                    .floor()
+                    .max(2.);
                 ScrollArea::vertical()
                     .id_salt("playlist-items")
-                    .max_height(150.)
+                    .max_height(rows * pitch - gap)
                     .auto_shrink([false, true])
                     .show_rows(ui, 34., view.info.entries.len(), |ui, rows| {
                         for row in rows {
@@ -791,7 +886,9 @@ impl App {
                                     let width = if detail.is_empty() {
                                         ui.available_width()
                                     } else {
-                                        (ui.available_width() - 153.).max(40.)
+                                        (ui.available_width()
+                                            - if detail.contains(':') { 72. } else { 148. })
+                                        .max(40.)
                                     };
                                     ui.allocate_ui_with_layout(
                                         vec2(width, 34.),
@@ -803,10 +900,11 @@ impl App {
                                                 .add_enabled_ui(
                                                     !self.busy && unavailable.is_none(),
                                                     |ui| {
-                                                        ui.add(Checkbox::new(
+                                                        check(
+                                                            ui,
                                                             &mut checked,
                                                             format!("{index}. {title}"),
-                                                        ))
+                                                        )
                                                     },
                                                 )
                                                 .inner
@@ -837,18 +935,27 @@ impl App {
         }
     }
 
-    fn settings(&mut self, ui: &mut Ui, ctx: &Context) {
+    fn settings(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            ui.label(bold("Cài đặt", 34.));
+            ui.label(bold("Cài đặt", 25.));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label(quiet(concat!("Phiên bản ", env!("CARGO_PKG_VERSION"))));
             });
         });
         ui.add_space(12.);
         ui.label(bold("Tiện ích trình duyệt", 19.));
-        ui.label(quiet("Sao chép đường dẫn, bật chế độ nhà phát triển trong Chrome hoặc Edge rồi chọn Load unpacked."));
+        ui.label(quiet("Trong Chrome hoặc Edge, bật chế độ nhà phát triển, chọn Load unpacked rồi dán đường dẫn đến thư mục tiện ích."));
+        ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
-            if ui.add(btn("Sao chép đường dẫn")).clicked() {
+            if ui
+                .add(button(
+                    "Sao chép đường dẫn",
+                    Icon::Copy,
+                    Kind::Normal,
+                    vec2(0., 38.),
+                ))
+                .clicked()
+            {
                 match tools::extension(&self.root).and_then(|p| {
                     arboard::Clipboard::new()?.set_text(p.display().to_string())?;
                     Ok(())
@@ -857,16 +964,35 @@ impl App {
                     Err(e) => self.report(e.to_string(), true),
                 }
             }
-            if ui.add(btn("Mở thư mục")).clicked()
+            if ui
+                .add(button(
+                    "Mở thư mục",
+                    Icon::Folder,
+                    Kind::Normal,
+                    vec2(0., 38.),
+                ))
+                .clicked()
                 && let Err(e) = tools::extension(&self.root).and_then(|p| tools::open_folder(&p))
             {
                 self.report(e.to_string(), true);
             }
         });
-        ui.add_space(7.);
+        ui.add_space(12.);
+        ui.separator();
+        ui.add_space(9.);
+        ui.label(bold("Mở liên kết từ trình duyệt", 19.));
+        ui.label(quiet("Cho phép nút TẢI VIDEO trên YouTube mở ứng dụng."));
+        ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
-            ui.label(quiet("Mở liên kết từ trình duyệt"));
-            if ui.add(btn("Đăng ký ytdl://")).clicked() {
+            if ui
+                .add(button(
+                    "Đăng ký ytdl://",
+                    Icon::Open,
+                    Kind::Normal,
+                    vec2(0., 38.),
+                ))
+                .clicked()
+            {
                 match std::env::current_exe()
                     .map_err(anyhow::Error::from)
                     .and_then(|p| tools::register(&p))
@@ -880,12 +1006,30 @@ impl App {
         ui.separator();
         ui.add_space(9.);
         ui.label(bold("Ứng dụng và công cụ", 19.));
+        ui.label(quiet("Kiểm tra phiên bản mới trước khi chọn cài đặt."));
+        ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
-            if ui.add(btn("Cập nhật ứng dụng")).clicked() {
-                self.check_update(ctx, tools::UpdateKind::App);
+            if ui
+                .add(button(
+                    "Cập nhật ứng dụng",
+                    Icon::Refresh,
+                    Kind::Normal,
+                    vec2(0., 38.),
+                ))
+                .clicked()
+            {
+                self.check_update(tools::UpdateKind::App);
             }
-            if ui.add(btn("Cập nhật FFmpeg")).clicked() {
-                self.check_update(ctx, tools::UpdateKind::Ffmpeg);
+            if ui
+                .add(button(
+                    "Cập nhật FFmpeg",
+                    Icon::Refresh,
+                    Kind::Normal,
+                    vec2(0., 38.),
+                ))
+                .clicked()
+            {
+                self.check_update(tools::UpdateKind::Ffmpeg);
             }
         });
         ui.add_space(12.);
@@ -897,7 +1041,10 @@ impl App {
                 "https://github.com/btanh258/YouTubeDownloader",
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.add(btn("Gỡ ứng dụng")).clicked() {
+                if ui
+                    .add(btn("Gỡ ứng dụng").frame_when_inactive(false))
+                    .clicked()
+                {
                     self.confirmation = Some(Confirmation::Uninstall);
                 }
             });
@@ -908,12 +1055,17 @@ impl App {
             return;
         };
         let (title, description, cancel, accept) = action.copy();
+        let style = ctx.style();
         let dialog = Modal::new(Id::new("confirmation"))
-            .backdrop_color(C::from_black_alpha(72))
+            .backdrop_color(C::from_black_alpha(if style.visuals.dark_mode {
+                145
+            } else {
+                72
+            }))
             .frame(
                 Frame::new()
-                    .fill(C::WHITE)
-                    .stroke(Stroke::new(1.0_f32, LINE))
+                    .fill(style.visuals.window_fill)
+                    .stroke(style.visuals.window_stroke)
                     .corner_radius(14)
                     .inner_margin(24)
                     .shadow(Shadow {
@@ -930,16 +1082,17 @@ impl App {
                     ui.label(bold(title, 22.));
                 });
                 ui.add_space(5.);
-                ui.add(Label::new(RichText::new(description).size(15.).color(MUTED)).wrap());
+                ui.add(Label::new(RichText::new(description).size(15.).weak()).wrap());
                 ui.add_space(14.);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let primary = ui.add(
                         Button::new(bold(accept, 15.).color(C::WHITE))
-                            .min_size(vec2(94., 37.))
-                            .fill(RED)
-                            .corner_radius(6),
+                            .min_size(vec2(100., 38.))
+                            .fill(theme::action(ui))
+                            .stroke(Stroke::NONE)
+                            .corner_radius(8),
                     );
-                    let secondary = ui.add(btn(cancel).min_size(vec2(80., 37.)));
+                    let secondary = ui.add(btn(cancel).min_size(vec2(100., 38.)));
                     if primary.clicked() {
                         Some(true)
                     } else if secondary.clicked() {
@@ -964,10 +1117,8 @@ impl App {
             return;
         }
         match action {
-            Confirmation::Install(update) => self.begin(
-                ctx,
-                "Đang chuẩn bị cài đặt…",
-                move |p, stop, n| {
+            Confirmation::Install(update) => {
+                self.begin("Đang chuẩn bị cài đặt…", move |p, stop, n| {
                     let job = tools::Transfer {
                         stop: &stop,
                         note: &|s| download::send_note(&n, s),
@@ -984,8 +1135,8 @@ impl App {
                         }
                     }
                     Ok(())
-                },
-            ),
+                })
+            }
             Confirmation::Uninstall => match tools::uninstall(&self.root) {
                 Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
                 Err(e) => {
@@ -1001,7 +1152,7 @@ impl App {
         }
     }
     fn activity(&mut self, ui: &mut Ui) {
-        if !self.title.is_empty() {
+        if self.page == Page::Download && !self.title.is_empty() {
             ui.add(Label::new(bold(&self.title, 16.)).truncate())
                 .on_hover_text(&self.title);
         }
@@ -1012,47 +1163,76 @@ impl App {
                         .desired_width(ui.available_width() - 46.)
                         .desired_height(10.)
                         .corner_radius(5)
-                        .fill(RED),
+                        .fill(ui.visuals().hyperlink_color),
                 );
                 ui.label(quiet(&format!("{:.0}%", progress * 100.)));
             });
         }
+        if !self.busy && (self.last.is_none() || self.page == Page::Settings) {
+            self.status_line(ui);
+            return;
+        }
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if self.busy {
+                    if ui
+                        .add_enabled(
+                            !self.stop.load(Ordering::Relaxed),
+                            btn("Hủy").min_size(vec2(90., 38.)),
+                        )
+                        .clicked()
+                    {
+                        self.stop.store(true, Ordering::Relaxed);
+                        self.status = "Đang hủy…".into();
+                    }
+                } else if self.page == Page::Download
+                    && let Some(path) = self.last.clone()
+                {
+                    if let Some(parent) = path.parent()
+                        && ui
+                            .add(button(
+                                "Mở thư mục",
+                                Icon::Folder,
+                                Kind::Normal,
+                                vec2(0., 38.),
+                            ))
+                            .clicked()
+                        && let Err(e) = tools::open_folder(parent)
+                    {
+                        self.report(e.to_string(), true);
+                    }
+                    if ui
+                        .add(button("Mở tệp", Icon::Open, Kind::Normal, vec2(0., 38.)))
+                        .clicked()
+                        && let Err(e) = tools::open_file(&path)
+                    {
+                        self.report(e.to_string(), true);
+                    }
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if self.error {
+                        self.status_line(ui);
+                    } else {
+                        ui.add(Label::new(quiet(&self.status)).truncate())
+                            .on_hover_text(&self.status);
+                    }
+                });
+            });
+        });
+    }
+    fn status_line(&self, ui: &mut Ui) {
         let status = if self.error {
-            RichText::new(&self.status).color(RED)
+            RichText::new(&self.status).color(ui.visuals().error_fg_color)
         } else {
             quiet(&self.status)
         };
         ScrollArea::vertical()
             .id_salt("activity-status")
-            .max_height(56.)
+            .max_height(52.)
             .auto_shrink([false, true])
-            .show(ui, |ui| ui.label(status));
-        if self.busy {
-            if ui
-                .add_enabled(!self.stop.load(Ordering::Relaxed), btn("Hủy"))
-                .clicked()
-            {
-                self.stop.store(true, Ordering::Relaxed);
-                self.status = "Đang hủy…".into();
-            }
-        } else if let Some(path) = self.last.clone() {
-            ui.horizontal_wrapped(|ui| {
-                if ui.add(btn("Mở tệp")).clicked()
-                    && let Err(e) = tools::open_file(&path)
-                {
-                    self.report(e.to_string(), true);
-                }
-                if let Some(parent) = path.parent()
-                    && ui.add(btn("Mở thư mục")).clicked()
-                    && let Err(e) = tools::open_folder(parent)
-                {
-                    self.report(e.to_string(), true);
-                }
-            });
-        }
+            .show(ui, |ui| ui.add(Label::new(status).wrap()));
     }
     pub fn update(&mut self, ctx: &Context) {
-        self.events(ctx);
         if !self.busy && matches!(self.confirmation, Some(Confirmation::StopAndClose)) {
             self.confirmation = None;
         }
@@ -1068,66 +1248,52 @@ impl App {
         CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(PAPER)
-                    .inner_margin(Margin::symmetric(30, 18)),
+                    .fill(ctx.style().visuals.panel_fill)
+                    .inner_margin(Margin::symmetric(
+                        if ctx.content_rect().width() < 560. {
+                            18
+                        } else {
+                            28
+                        },
+                        14,
+                    )),
             )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.add(Image::new(&self.logo).fit_to_exact_size(vec2(34., 34.)));
-                    ui.label(bold("YouTube Downloader", 19.));
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let t = if self.page == Page::Download {
-                            "Cài đặt"
-                        } else {
-                            "Quay lại"
-                        };
-                        if ui.add_enabled(!self.busy, btn(t)).clicked() {
-                            self.page = if self.page == Page::Download {
-                                Page::Settings
-                            } else {
-                                Page::Download
-                            };
-                        }
-                    });
-                });
-                ui.add_space(10.);
+                self.titlebar(ui);
+                ui.add_space(5.);
                 ui.separator();
-                ui.add_space(10.);
-                TopBottomPanel::bottom("download-activity")
-                    .frame(Frame::new().fill(PAPER).inner_margin(Margin {
-                        top: 10,
-                        ..Margin::ZERO
-                    }))
+                ui.add_space(9.);
+                let bottom = ui.available_rect_before_wrap().bottom();
+                let footer = TopBottomPanel::bottom("download-activity")
+                    .show_separator_line(self.busy || self.page == Page::Settings)
+                    .frame(
+                        Frame::new()
+                            .fill(ui.visuals().panel_fill)
+                            .inner_margin(Margin {
+                                top: 10,
+                                ..Margin::ZERO
+                            }),
+                    )
                     .show_inside(ui, |ui| {
-                        if self.page == Page::Download
-                            && matches!(self.preview, Some(PreviewView::Playlist(_)))
-                            && !self.busy
-                        {
-                            ui.horizontal(|ui| {
-                                self.format_buttons(ui);
-                                self.download_button(ui, ctx);
-                            });
+                        if self.page == Page::Download && !self.busy {
+                            self.download_button(ui);
                             ui.add_space(3.);
                         }
                         self.activity(ui);
                     });
+                // The panel starts with the previous frame's height. Resolve changes
+                // before presenting, even if the worker sent its final event.
+                if (footer.response.rect.bottom() - bottom).abs() > 1. {
+                    ctx.request_discard("download footer resized");
+                }
                 ScrollArea::vertical()
-                    .id_salt("page")
+                    .id_salt(("page", self.page == Page::Settings))
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        match self.page {
-                            Page::Download => {
-                                self.form(ui, ctx);
-                                if !matches!(self.preview, Some(PreviewView::Playlist(_))) {
-                                    ui.add_space(18.);
-                                    self.download_button(ui, ctx);
-                                }
-                            }
-                            Page::Settings => {
-                                ui.add_enabled_ui(!self.busy, |ui| self.settings(ui, ctx));
-                            }
+                    .show(ui, |ui| match self.page {
+                        Page::Download => self.form(ui),
+                        Page::Settings => {
+                            ui.add_enabled_ui(!self.busy, |ui| self.settings(ui));
                         }
-                        ui.add_space(12.);
                     });
             });
         self.show_confirmation(ctx);

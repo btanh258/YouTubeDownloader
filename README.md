@@ -1,28 +1,31 @@
-# YouTube Downloader 3.1.0
+# YouTube Downloader 3.2.0
 
 Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên Windows x64. Dán liên kết để xem thông tin video, chọn từng mục trong playlist và theo dõi tiến độ tải.
 
-**[Tải bộ cài Windows (.exe)](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.1.0/YouTubeDownloader-Setup-3.1.0.exe)** · [Bản portable (.zip)](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.1.0/YouTubeDownloader-v3.1.0.zip) · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/latest)
+**[Tải bộ cài Windows (.exe)](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.2.0/YouTubeDownloader-Setup-3.2.0.exe)** · [Bản portable (.zip)](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.2.0/YouTubeDownloader-v3.2.0.zip) · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/latest)
 
 ## Xem trước giao diện
 
-| Xem thông tin video | Chọn video trong playlist |
+Ứng dụng tự đổi màu theo Windows, kể cả khi đang tải. Thanh tiêu đề cùng màu với cửa sổ. Nhấp đúp vào thanh tiêu đề để phóng to hoặc khôi phục.
+
+| Giao diện sáng | Giao diện tối |
 | :---: | :---: |
-| [![Ảnh thu nhỏ, tên kênh, thời lượng, ngày đăng và tùy chọn chất lượng MP4](docs/screenshots/video.png)](docs/screenshots/video.png) | [![Đã chọn video thứ 1 và thứ 3 trong playlist gồm 17 video](docs/screenshots/playlist.png)](docs/screenshots/playlist.png) |
+| [![Thông tin video và chất lượng MP4 ở chế độ sáng](docs/screenshots/video.png)](docs/screenshots/video.png) | [![Thông tin video và chất lượng MP4 ở chế độ tối](docs/screenshots/video-dark.png)](docs/screenshots/video-dark.png) |
+| [![Chọn video 1 và 3 trong playlist ở chế độ sáng](docs/screenshots/playlist.png)](docs/screenshots/playlist.png) | [![Chọn video 1 và 3 trong playlist ở chế độ tối](docs/screenshots/playlist-dark.png)](docs/screenshots/playlist-dark.png) |
 
 <details>
 <summary>Xem thêm màn hình tải MP3 và cài đặt</summary>
 
 | Lưu âm thanh MP3 | Cài đặt |
 | :---: | :---: |
-| [![Chọn MP3 và thư mục lưu âm thanh](docs/screenshots/mp3.png)](docs/screenshots/mp3.png) | [![Thiết lập tiện ích trình duyệt và kiểm tra cập nhật ứng dụng, FFmpeg](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+| [![Chọn MP3 và thư mục lưu âm thanh](docs/screenshots/mp3.png)](docs/screenshots/mp3.png) | [![Tiện ích trình duyệt và cập nhật ứng dụng, FFmpeg](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
 
 </details>
 
 ## Chạy trên Windows
 
-- Với bộ cài, chạy `YouTubeDownloader-Setup-3.1.0.exe`. Khi nâng cấp, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, công cụ media và thư mục extension hiện có.
-- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.1.0.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
+- Với bộ cài, chạy `YouTubeDownloader-Setup-3.2.0.exe`. Khi nâng cấp, đóng ứng dụng cũ và chọn đúng thư mục cũ để tiếp tục dùng cấu hình, công cụ media và thư mục extension hiện có.
+- Với bản portable, giải nén toàn bộ `YouTubeDownloader-v3.2.0.zip` vào thư mục riêng rồi mở `YouTubeDownloader.exe`. Giữ thư mục `_internal` cạnh EXE.
 - Khi mở, cửa sổ nằm giữa vùng làm việc của màn hình có con trỏ. Kích thước điều chỉnh theo tỷ lệ hiển thị của Windows. Với màn hình nhỏ, cuộn để xem phần còn lại. Nhấn Esc để bỏ qua hộp xác nhận.
 - Trong **Cài đặt**, sao chép đường dẫn extension. Trên Chrome hoặc Edge, mở trang tiện ích, bật chế độ nhà phát triển, chọn **Load unpacked** rồi dán đường dẫn. Bấm **Reload** nếu trước đó đã nạp cùng thư mục.
 - Mở một video YouTube và bấm **TẢI VIDEO** để chuyển liên kết sang ứng dụng. Khi tải playlist, chọn **Tải playlist** nếu liên kết chứa cả video và playlist. Bấm **Xem playlist** để xem danh sách và chọn các mục muốn tải. Lượt tải hiển thị tiến độ theo từng video.
@@ -30,9 +33,16 @@ Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên W
 
 ## Công cụ xử lý media
 
-Giao diện, cấu hình và việc điều phối tác vụ chạy bằng Rust và egui. Khi xem thông tin video hoặc tải lần đầu, ứng dụng tải yt-dlp và Deno từ GitHub Releases nếu chưa có. Khi tải media, ứng dụng cũng tải FFmpeg và ffprobe từ GitHub Releases của Gyan nếu cần, với gyan.dev làm nguồn dự phòng. Trong khi tải công cụ, ứng dụng hiển thị dung lượng đã tải và cho phép hủy. Ứng dụng xác minh SHA-256 của các gói tải về và dùng lại các công cụ đã có ở lần sau. Các nút cập nhật kiểm tra phiên bản trước. Khi có bản mới, chọn **Cài đặt** để tải gói đã xác minh SHA-256.
+Ứng dụng tải yt-dlp khi cần xem thông tin hoặc tải tệp lần đầu. Khi xem trước, ứng dụng chỉ yêu cầu các trường cần hiển thị và thử lấy thông tin trước khi dùng Deno. Nếu cần bổ sung thông tin hoặc khi tải tệp, ứng dụng chuẩn bị Deno để yt-dlp tìm đủ các lựa chọn chất lượng. Khi tải media, ứng dụng cũng tải FFmpeg và ffprobe từ GitHub Releases của Gyan nếu cần, với gyan.dev làm nguồn dự phòng. Trong khi tải công cụ, ứng dụng hiển thị dung lượng đã tải và cho phép hủy. Ứng dụng xác minh SHA-256 của các gói tải về và dùng lại các công cụ đã có ở lần sau. Các nút cập nhật kiểm tra phiên bản trước. Khi có bản mới, chọn **Cài đặt** để tải gói đã xác minh SHA-256.
 
-Các thao tác mạng và xử lý media chạy trên luồng nền. Tiến độ yt-dlp cập nhật theo khoảng 300 ms. Giao diện dùng egui và bộ đệm phần mềm của Windows, chỉ vẽ lại khi có sự kiện hoặc đến hạn cập nhật. Windows Job Object quản lý các tiến trình tải và chuyển mã khi hủy tác vụ.
+## Hiệu suất bản 3.2
+
+- Playlist hiển thị dần theo từng nhóm video. Ứng dụng giữ nguyên vị trí gốc và kiểm tra lại ID khi tải các mục đã chọn.
+- Ứng dụng lưu kết quả xem trước trong RAM tối đa 5 phút, giới hạn 8 liên kết và tổng cộng 2.000 dòng playlist. Chọn **Làm mới** trong playlist để đọc lại từ YouTube.
+- Khi thu nhỏ cửa sổ, ứng dụng tiếp tục xử lý tiến độ và tạm dừng vẽ giao diện. Khi hủy, Windows Job Object dừng các tiến trình con của yt-dlp.
+- Số phân đoạn tải song song phụ thuộc số luồng CPU khả dụng, tối đa 2 cho MP3, 3 cho playlist MP4 và 4 cho video MP4 riêng lẻ.
+
+[Xem số liệu RAM, CPU và thời gian xử lý](docs/performance.md)
 
 ## Build và kiểm thử
 

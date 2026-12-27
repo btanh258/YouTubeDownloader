@@ -225,6 +225,10 @@ fn extract(zip: &Path, name: &str, dir: &Path) -> Result<tempfile::NamedTempFile
     Ok(out)
 }
 pub fn engine(root: &Path, job: &Transfer<'_>) -> Result<(PathBuf, PathBuf)> {
+    Ok((downloader(root, job)?, deno(root, job)?))
+}
+
+pub fn downloader(root: &Path, job: &Transfer<'_>) -> Result<PathBuf> {
     let dir = root.join("_internal");
     fs::create_dir_all(&dir)?;
     let yt = dir.join("yt-dlp.exe");
@@ -239,6 +243,12 @@ pub fn engine(root: &Path, job: &Transfer<'_>) -> Result<(PathBuf, PathBuf)> {
         )?
         .persist(&yt)?;
     }
+    Ok(yt)
+}
+
+pub fn deno(root: &Path, job: &Transfer<'_>) -> Result<PathBuf> {
+    job.check()?;
+    let dir = root.join("_internal");
     let deno = dir.join("deno.exe");
     if !deno.is_file() {
         (job.note)("Đang tìm bản Deno…");
@@ -253,7 +263,7 @@ pub fn engine(root: &Path, job: &Transfer<'_>) -> Result<(PathBuf, PathBuf)> {
         job.check()?;
         staged.persist(&deno)?;
     }
-    Ok((yt, deno))
+    Ok(deno)
 }
 const FFMPEG_TOOLS: [&str; 2] = ["ffmpeg.exe", "ffprobe.exe"];
 const FFMPEG_FALLBACK: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";

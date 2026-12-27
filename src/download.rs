@@ -1,5 +1,5 @@
 use crate::{
-    model::{self, Preview, Request},
+    model::{self, PlaylistEntry, PlaylistInfo, Preview, Request, VideoInfo},
     tools,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -25,6 +25,47 @@ use windows_sys::Win32::System::JobObjects::*;
 mod integration {
     use super::*;
     use crate::model::SelectedItem;
+
+    #[test]
+    fn streams_preview_batches_and_preserves_missing_positions() -> Result<()> {
+        let (tx, rx) = mpsc::channel();
+        let notify: Notify = Arc::new(move |e| tx.send(e).unwrap());
+        let mut stream = PreviewStream::default();
+        for i in (1..=73).filter(|&i| i != 3) {
+            let line = format!(
+                r#"{{"playlist_index":{i},"playlist_title":"Example","title":"Video {i}"}}"#
+            );
+            stream.push(&line, true, &notify)?;
+            if i == 8 {
+                let Event::Preview(Preview::Playlist(first), _) = rx.try_recv()? else {
+                    panic!("missing first batch");
+                };
+                assert_eq!(first.title.as_deref(), Some("Example"));
+                assert_eq!(first.entries.len(), 8);
+                assert!(first.entries[2].is_none());
+                assert_eq!(
+                    first.entries[3].as_ref().unwrap().title.as_deref(),
+                    Some("Video 4")
+                );
+            }
+        }
+        assert!(
+            stream
+                .push(r#"{"playlist_index":73}"#, true, &notify)
+                .is_err()
+        );
+        stream.flush(&notify);
+        stream.flush(&notify);
+        let sizes: Vec<_> = rx
+            .try_iter()
+            .map(|e| match e {
+                Event::Preview(Preview::Playlist(list), _) => list.entries.len(),
+                _ => panic!("expected a playlist"),
+            })
+            .collect();
+        assert_eq!(sizes, [64, 1]);
+        Ok(())
+    }
     fn collect(root: &Path, request: Request, preview: bool) -> Result<Vec<Event>> {
         let (tx, rx) = mpsc::channel();
         run(
@@ -73,6 +114,19 @@ mod integration {
         let root = PathBuf::from(std::env::var("YTDL_TEST_TOOLS")?);
         let out = tempfile::tempdir()?;
         let url = std::env::var("YTDL_TEST_URL")?;
+        let preview = collect(
+            &root,
+            Request {
+                url: url.clone(),
+                folder: out.path().into(),
+                audio: false,
+                playlist: false,
+                items: vec![],
+                height: None,
+            },
+            true,
+        )?;
+        assert!(preview.iter().any(|e| matches!(e, Event::Preview(Preview::Video(v), _) if model::is_video_id(&v.id) && v.title.is_some())));
         for audio in [false, true] {
             let events = collect(
                 &root,
@@ -113,21 +167,22 @@ mod integration {
             height: Some(360),
         };
         let events = collect(&root, request(false, vec![]), true)?;
-        let info = events
+        let entries: Vec<_> = events
             .iter()
-            .find_map(|event| match event {
-                Event::Preview(Preview::Playlist(info), _) => Some(info),
+            .filter_map(|event| match event {
+                Event::Preview(Preview::Playlist(info), _) => Some(info.entries.iter()),
                 _ => None,
             })
-            .context("missing playlist preview")?;
-        assert!(info.entries.len() >= 4);
+            .flatten()
+            .collect();
+        assert!(entries.len() >= 4);
         // Select two non-consecutive rows so an unintended full-playlist download fails here.
         let pick = || {
             [1, 3]
                 .into_iter()
                 .map(|row| SelectedItem {
                     index: row + 1,
-                    id: info.entries[row].as_ref().unwrap().id.clone().unwrap(),
+                    id: entries[row].as_ref().unwrap().id.clone().unwrap(),
                 })
                 .collect()
         };
@@ -223,6 +278,69 @@ fn process_tree(child: &Child) -> Result<OwnedHandle> {
         Ok(owner)
     }
 }
+#[derive(Deserialize)]
+struct FlatEntry {
+    playlist_index: Option<usize>,
+    playlist_title: Option<String>,
+    playlist_channel: Option<String>,
+    playlist_uploader: Option<String>,
+    playlist_count: Option<usize>,
+    #[serde(flatten)]
+    entry: PlaylistEntry,
+}
+
+#[derive(Default)]
+struct PreviewStream {
+    video: Option<VideoInfo>,
+    batch: PlaylistInfo,
+    last_index: usize,
+}
+
+impl PreviewStream {
+    fn push(&mut self, line: &str, playlist: bool, notify: &Notify) -> Result<()> {
+        if playlist {
+            let row: FlatEntry = serde_json::from_str(line)?;
+            if let Some(index) = row.playlist_index {
+                // Keep the original positions even when YouTube omits an item.
+                ensure!(
+                    index > self.last_index && index - self.last_index <= 100_000,
+                    "Vị trí video trong playlist không hợp lệ."
+                );
+                if self.last_index == 0 {
+                    self.batch.title = row.playlist_title;
+                    self.batch.channel = row.playlist_channel;
+                    self.batch.uploader = row.playlist_uploader;
+                    self.batch.playlist_count = row.playlist_count;
+                }
+                self.batch
+                    .entries
+                    .extend(std::iter::repeat_n(None, index - self.last_index - 1));
+                self.batch.entries.push(Some(row.entry));
+                self.last_index = index;
+                if index == 8 || self.batch.entries.len() >= 64 {
+                    self.flush(notify);
+                }
+                return Ok(());
+            }
+        }
+        ensure!(
+            self.last_index == 0 && self.video.is_none(),
+            "Thiếu vị trí video trong playlist."
+        );
+        self.video = Some(serde_json::from_str(line)?);
+        Ok(())
+    }
+
+    fn flush(&mut self, notify: &Notify) {
+        if !self.batch.entries.is_empty() {
+            notify(Event::Preview(
+                Preview::Playlist(std::mem::take(&mut self.batch)),
+                None,
+            ));
+        }
+    }
+}
+
 pub fn run(
     root: &Path,
     r: Request,
@@ -239,56 +357,111 @@ pub fn run(
         stop: &stop,
         note: &note,
     };
-    let (yt, deno) = tools::engine(root, &job)?;
-    if stop.load(Ordering::Relaxed) {
-        notify(Event::Cancelled);
-        return Ok(());
-    }
+    let yt = tools::downloader(root, &job)?;
+    job.check()?;
     if !preview {
         tools::ffmpeg(root, &job)?;
     }
-    if stop.load(Ordering::Relaxed) {
-        notify(Event::Cancelled);
-        return Ok(());
-    }
+    job.check()?;
     note(if preview {
         "Đang lấy thông tin…"
     } else {
         "Đang kết nối YouTube…"
     });
-    let mut cmd = tools::command(yt);
-    cmd.args([
-        "--ignore-config",
-        "--no-color",
-        "--encoding",
-        "utf-8",
-        "--socket-timeout",
-        "25",
-        "--js-runtimes",
-    ])
-    .arg(format!("deno:{}", deno.display()));
-    let mut selection = None;
-    if preview {
+    let mut info = PreviewStream::default();
+    let attempt = |use_js: bool, info: &mut PreviewStream| -> Result<()> {
+        job.check()?;
+        let mut cmd = tools::command(&yt);
         cmd.args([
-            "--simulate",
+            "--ignore-config",
+            "--no-color",
+            "--encoding",
+            "utf-8",
+            "--socket-timeout",
+            "25",
+        ]);
+        if use_js {
+            let deno = tools::deno(root, &job)?;
+            cmd.arg("--js-runtimes")
+                .arg(format!("deno:{}", deno.display()));
+        } else {
+            cmd.args(["--no-js-runtimes", "--ignore-no-formats-error"]);
+        }
+        if preview {
+            cmd.arg("--simulate");
             if r.playlist {
-                "--yes-playlist"
+                cmd.args(["--yes-playlist","--flat-playlist","--lazy-playlist","--print",
+                "%(.{playlist_index,playlist_title,playlist_channel,playlist_uploader,playlist_count,id,title,duration,availability,channel,uploader,upload_date})j"]);
             } else {
-                "--no-playlist"
-            },
-            "--flat-playlist",
-            "--dump-single-json",
-            "--",
-        ])
-        .arg(&r.url);
+                cmd.args([
+                    "--no-playlist",
+                    "--print",
+                    "%(.{id,title,channel,uploader,duration,upload_date})j",
+                ]);
+            }
+            cmd.arg("--").arg(&r.url);
+        } else {
+            cmd.arg("--ffmpeg-location").arg(root);
+        }
+        execute(cmd, &r, &job, &notify, preview.then_some(info))?;
+        if preview {
+            if let Some(video) = &info.video {
+                ensure!(model::is_video_id(&video.id), "Không tìm thấy ID video.");
+                if !use_js {
+                    ensure!(
+                        video.title.as_ref().is_some_and(|t| !t.is_empty())
+                            && video.duration.is_some()
+                            && video.channel.as_ref().or(video.uploader.as_ref()).is_some()
+                            && video.upload_date.is_some(),
+                        "Thiếu thông tin video."
+                    );
+                }
+            } else {
+                ensure!(info.last_index > 0, "Không tìm thấy video trong playlist.");
+            }
+        }
+        Ok(())
+    };
+    let result = attempt(!preview, &mut info);
+    // Never restart a partially displayed playlist or retry real downloads.
+    if preview && result.is_err() && info.last_index == 0 {
+        job.check()?;
+        note("Đang lấy thêm thông tin bằng Deno…");
+        info = PreviewStream::default();
+        attempt(true, &mut info)?;
     } else {
+        result?;
+    }
+    if preview {
+        if let Some(video) = info.video {
+            let thumbnail = job.thumbnail(&video.id);
+            job.check()?;
+            notify(Event::Preview(Preview::Video(video), thumbnail));
+        } else {
+            info.flush(&notify);
+        }
+        notify(Event::Done("Đã lấy thông tin.".into()));
+    }
+    Ok(())
+}
+
+fn execute(
+    mut cmd: std::process::Command,
+    r: &Request,
+    job: &tools::Transfer<'_>,
+    notify: &Notify,
+    mut preview: Option<&mut PreviewStream>,
+) -> Result<()> {
+    let mut selection = None;
+    if preview.is_none() {
         if !r.items.is_empty() {
-            let config = selection_config(&r)?;
+            let config = selection_config(r)?;
             cmd.arg("--config-locations").arg(config.path());
             selection = Some(config);
         }
-        cmd.arg("--ffmpeg-location").arg(root).args(r.args());
+        cmd.args(r.args());
     }
+    job.check()?;
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -305,7 +478,7 @@ pub fn run(
     };
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(128);
     let stdout_tx = tx.clone();
     let reader = thread::spawn(move || {
         for s in BufReader::new(stdout).lines().map_while(Result::ok) {
@@ -323,15 +496,14 @@ pub fn run(
     });
     let mut files = 0;
     let mut last_error = String::new();
-    let mut info = None;
+
     let mut attempted = HashSet::new();
     let mut expected = (!r.items.is_empty()).then_some(r.items.len());
     loop {
-        if stop.load(Ordering::Relaxed) {
+        if job.stop.load(Ordering::Relaxed) {
             drop(tree);
             let _ = child.wait();
-            notify(Event::Cancelled);
-            return Ok(());
+            return Err(tools::Cancelled.into());
         }
         match rx.recv_timeout(Duration::from_millis(150)) {
             Ok((true, s)) => {
@@ -340,12 +512,10 @@ pub fn run(
                 }
             }
             Ok((false, s)) => {
-                if preview {
+                if let Some(info) = preview.as_deref_mut() {
                     if s.starts_with('{') {
-                        info = Some(
-                            serde_json::from_str::<Preview>(&s)
-                                .context("Không đọc được thông tin YouTube.")?,
-                        );
+                        info.push(&s, r.playlist, notify)
+                            .context("Không đọc được thông tin YouTube.")?;
                     }
                 } else if let Some(data) = s.strip_prefix("ITEM ") {
                     let item: ItemProgress = serde_json::from_str(data)?;
@@ -388,6 +558,7 @@ pub fn run(
     let _ = reader.join();
     let _ = errors.join();
     drop(selection);
+    job.check()?;
     if files == 0 && !status.success() {
         bail!(
             "{}",
@@ -398,16 +569,7 @@ pub fn run(
             }
         );
     }
-    if preview {
-        let info = info.context("Không tìm thấy thông tin video hoặc playlist.")?;
-        let thumbnail = match &info {
-            Preview::Video(video) if model::is_video_id(&video.id) => job.thumbnail(&video.id),
-            _ => None,
-        };
-        job.check()?;
-        notify(Event::Preview(info, thumbnail));
-        notify(Event::Done("Đã lấy thông tin.".into()));
-    } else {
+    if preview.is_none() {
         let missed = expected.unwrap_or(attempted.len()).saturating_sub(files);
         ensure!(
             files > 0,

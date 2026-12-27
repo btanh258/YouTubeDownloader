@@ -10,11 +10,11 @@ colors:
   field: "#ffffff"
   hover: "#ece9e1"
   pressed: "#e1dcd3"
-  selection: "#fad6ca"
+  selection: "#ffeae2"
 typography:
   heading:
     fontFamily: "Segoe UI"
-    fontSize: "36px"
+    fontSize: "28px"
     fontWeight: 600
   group:
     fontFamily: "Segoe UI"
@@ -29,12 +29,12 @@ typography:
     fontSize: "14px"
     fontWeight: 400
 rounded:
-  control: "6px"
-  action: "7px"
+  control: "8px"
+  action: "8px"
 spacing:
-  inset-horizontal: "30px"
-  inset-vertical: "18px"
-  gap-horizontal: "9px"
+  inset-horizontal: "28px"
+  inset-vertical: "14px"
+  gap-horizontal: "10px"
   gap-vertical: "7px"
 components:
   button-primary:
@@ -43,10 +43,10 @@ components:
     rounded: "{rounded.action}"
     height: "46px"
   selected-format:
-    backgroundColor: "{colors.ink}"
-    textColor: "{colors.field}"
+    backgroundColor: "{colors.selection}"
+    textColor: "{colors.primary}"
     rounded: "{rounded.control}"
-    height: "34px"
+    height: "40px"
 ---
 
 ## Overview
@@ -55,7 +55,7 @@ Người dùng nhập đường dẫn, chọn định dạng và bắt đầu t�
 
 ## Colors
 
-Nền giấy sáng và chữ màu mực giữ nội dung dễ đọc. Nút tải và thanh tiến độ cùng dùng màu đỏ. Văn bản trạng thái cho biết đang tải, hoàn thành hay có lỗi. Nhãn phụ dùng màu xám đậm.
+Giao diện tự theo chế độ màu ứng dụng của Windows. Chế độ sáng dùng nền giấy và chữ màu mực. Chế độ tối dùng nền than `#1b1b1d`, ô nhập và hộp thoại `#28282b`, chữ chính `#f4f2ee` và chữ phụ `#bfbcb7`. Nút tải màu đỏ `#cd3c2e` giữ chữ trắng. Thanh tiến độ, liên kết và thông báo lỗi dùng màu đỏ sáng hơn `#ff8e7e` để dễ đọc trên nền tối.
 
 ## Typography
 
@@ -67,7 +67,7 @@ Thanh đầu trang giữ tên ứng dụng bên trái và nút điều hướng 
 
 ## Elevation & Depth
 
-Đường phân cách mảnh chia các nhóm thao tác. Nền trắng của ô nhập giúp phân biệt nội dung có thể sửa với nền biểu mẫu. Trạng thái di chuột và nhấn dùng hai sắc nền ấm kế tiếp nhau.
+Đường phân cách mảnh chia các nhóm thao tác. Nền ô nhập sáng hơn nền biểu mẫu. Trạng thái di chuột và nhấn dùng hai sắc nền khác nhau.
 
 ## Shapes
 
@@ -75,7 +75,8 @@ Các điều khiển dùng góc bo nhẹ với đường viền mảnh. Dấu hi
 
 ## Components
 
-- Ô liên kết và nút **Dán link** cao 40 đơn vị. Ô nhập chiếm phần chiều rộng còn lại.
-- Nút định dạng đang chọn có nền màu mực và chữ trắng. Bộ chọn thư mục và chất lượng có cùng chiều cao tương tác với các nút bên cạnh.
+- Các nút **Dán link**, **Xem thông tin**, **Xem playlist**, **Làm mới** và **Duyệt…** dùng chung cột rộng 152 đơn vị, cao 40 đơn vị mỗi nút. Biểu tượng và nhãn được căn trái. Ô nhập chiếm phần chiều rộng còn lại.
+- Thanh tiêu đề dùng chung nền với nội dung. Kéo phần tên và biểu tượng để di chuyển, nhấp đúp để phóng to hoặc khôi phục. Các nút điều khiển cửa sổ và nút điều hướng nằm ngoài vùng kéo.
+- Nút định dạng đang chọn dùng nền đỏ nhạt, viền và chữ đỏ. Bộ chọn thư mục và chất lượng có cùng chiều cao tương tác với các nút bên cạnh.
 - Nút tải trải hết chiều rộng biểu mẫu. Nhãn đổi theo lựa chọn hiện tại giữa **Tải video**, **Tải MP3** và **Tải playlist**.
 - Thanh trạng thái dành chỗ cho tên video, tiến độ và thao tác hủy khi đang tải. Khi đã lưu tệp, người dùng có thể mở tệp hoặc mở thư mục chứa tệp.
