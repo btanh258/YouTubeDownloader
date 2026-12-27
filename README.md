@@ -1,6 +1,23 @@
 # YouTube Downloader 3.1.0
 
-Ứng dụng Windows x64 bằng Rust. Dán đường dẫn YouTube hoặc mở ứng dụng qua nút **TẢI VIDEO** trên YouTube. Chọn video MP4 hoặc MP3, chọn thư mục và bấm tải. Có thể chọn giới hạn độ phân giải, tải toàn bộ playlist, xem thông tin trước và hủy lượt tải.
+Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên Windows x64. Dán liên kết để xem thông tin video, chọn từng mục trong playlist và theo dõi tiến độ tải.
+
+**[Tải bộ cài Windows (.exe)](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.1.0/YouTubeDownloader-Setup-3.1.0.exe)** · [Bản portable (.zip)](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.1.0/YouTubeDownloader-v3.1.0.zip) · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/latest)
+
+## Xem trước giao diện
+
+| Xem thông tin video | Chọn video trong playlist |
+| :---: | :---: |
+| [![Ảnh thu nhỏ, tên kênh, thời lượng, ngày đăng và tùy chọn chất lượng MP4](docs/screenshots/video.png)](docs/screenshots/video.png) | [![Đã chọn video thứ 1 và thứ 3 trong playlist gồm 17 video](docs/screenshots/playlist.png)](docs/screenshots/playlist.png) |
+
+<details>
+<summary>Xem thêm màn hình tải MP3 và cài đặt</summary>
+
+| Lưu âm thanh MP3 | Cài đặt |
+| :---: | :---: |
+| [![Chọn MP3 và thư mục lưu âm thanh](docs/screenshots/mp3.png)](docs/screenshots/mp3.png) | [![Thiết lập tiện ích trình duyệt và kiểm tra cập nhật ứng dụng, FFmpeg](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+
+</details>
 
 ## Chạy trên Windows
 
