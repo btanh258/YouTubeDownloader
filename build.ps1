@@ -1,4 +1,4 @@
-param([switch]$Test, [string]$Compiler)
+param([switch]$Test)
 $ErrorActionPreference = 'Stop'
 Push-Location $PSScriptRoot
 try {
@@ -29,14 +29,7 @@ try {
     $zip = Join-Path $output "YouTubeDownloader-v$version.zip"
     Compress-Archive -LiteralPath $app -DestinationPath $zip -Force
     Write-Output $zip
-    if (!$Compiler) {
-        $Compiler = (Get-Command ISCC.exe -ErrorAction SilentlyContinue).Source
-        if (!$Compiler) { $Compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+    if ($Test) {
+        & "$PSScriptRoot/tests/portable.ps1" -Zip $zip -Version $version
     }
-    if (Test-Path -LiteralPath $Compiler) {
-        & $Compiler /Qp "/DMyAppVersion=$version" "/DPackageDir=$app" YouTubeDownloader.iss
-        if ($LASTEXITCODE) { throw 'Inno Setup compilation failed' }
-        Write-Output (Join-Path $output "YouTubeDownloader-Setup-$version.exe")
-    } elseif ($env:CI) { throw 'Inno Setup compiler missing' }
-    else { Write-Output 'Portable ZIP ready. Install Inno Setup 6 to also build Setup.' }
 } finally { Pop-Location }

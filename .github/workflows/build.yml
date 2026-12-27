@@ -1,4 +1,4 @@
-name: Build exe
+name: Build portable ZIP
 
 on:
   push:
@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag cua release can gan file (vd v3.2.0)'
+        description: 'Tag cua release can gan file (vd v3.3.0)'
         required: true
-        default: 'v3.2.0'
+        default: 'v3.3.0'
 
 permissions:
   contents: write
@@ -20,14 +20,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - name: Prepare compiler
-        run: choco install innosetup -y --no-progress
-
-      - name: Build and test Rust app and installer
+      - name: Build and test portable ZIP
         env:
           REQUESTED_TAG: ${{ inputs.tag }}
         run: |
@@ -38,45 +35,16 @@ jobs:
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
           .\build.ps1 -Test
 
-      - name: Kiem tra bo cai dat
-        shell: pwsh
+      - name: Publish portable ZIP
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:RELEASE_TAG
-          $ver = $tag -replace '^v',''
-          $appDir = Join-Path $env:LOCALAPPDATA 'YouTubeDownloader'
-          $silent = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
-          function Run-Checked($exe, $arguments) {
-            $process = Start-Process -FilePath $exe -ArgumentList $arguments -Wait -PassThru
-            if ($process.ExitCode -ne 0) { throw "$exe exited with $($process.ExitCode)" }
+          $asset = "Output/YouTubeDownloader-$tag.zip"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $asset --clobber
+          } else {
+            gh release create $tag $asset --verify-tag --title "YouTube Downloader $tag Portable" --notes-file docs/release.md
           }
-          $setup = Join-Path 'Output' "YouTubeDownloader-Setup-$ver.exe"
-          Run-Checked $setup $silent
-          $cachedTools = @('yt-dlp.exe', 'deno.exe') | ForEach-Object { Join-Path $appDir "_internal\$_" }
-          foreach ($tool in $cachedTools) {
-            if (Test-Path -LiteralPath $tool) { throw "Installer bundled $tool" }
-            Set-Content -LiteralPath $tool -Value 'cached tool'
-          }
-          $media = Join-Path $appDir 'downloads\keep.mp4'
-          New-Item (Split-Path $media) -ItemType Directory -Force | Out-Null
-          Set-Content -LiteralPath $media -Value 'user video'
-          Run-Checked $setup $silent
-          if ((Get-Content -LiteralPath $media) -ne 'user video') { throw 'User video lost during reinstall' }
-          foreach ($tool in $cachedTools) {
-            if ((Get-Content -LiteralPath $tool) -ne 'cached tool') { throw "Cached tool lost during reinstall: $tool" }
-          }
-          Run-Checked "$appDir\YouTubeDownloader.exe" @('--version')
-          Run-Checked "$appDir\unins000.exe" $silent
-          if ((Get-Content -LiteralPath $media) -ne 'user video') { throw 'User video lost' }
-          if (Test-Path "$appDir\YouTubeDownloader.exe") { throw 'App was not uninstalled' }
-          foreach ($tool in $cachedTools) {
-            if (Test-Path -LiteralPath $tool) { throw "Cached tool left after uninstall: $tool" }
-          }
-
-      - name: Gan zip + bo cai dat vao release
-        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
-          files: |
-            Output/YouTubeDownloader-*.zip
-            Output/YouTubeDownloader-Setup-*.exe

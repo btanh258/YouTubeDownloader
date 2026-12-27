@@ -97,6 +97,7 @@ enum Page {
 }
 pub enum Launch {
     Download(Option<String>),
+    Updated,
     Uninstall,
     InvalidLink(String),
 }
@@ -109,6 +110,11 @@ enum Confirmation {
 impl Confirmation {
     fn copy(&self) -> (&'static str, Cow<'static, str>, &'static str, &'static str) {
         match self {
+            Self::Install(update) if matches!(update.kind, tools::UpdateKind::App) => (
+                "Cập nhật bản portable?",
+                format!("Phiên bản {} sẽ thay thế bản hiện tại trong cùng thư mục. Ứng dụng sẽ tự mở lại. Cấu hình và video của bạn được giữ nguyên.", update.version).into(),
+                "Để sau", "Cập nhật",
+            ),
             Self::Install(update) => (
                 "Cài đặt phiên bản mới?",
                 format!(
@@ -247,6 +253,7 @@ pub struct App {
     close_after_job: bool,
     confirmation: Option<Confirmation>,
     uninstall_launch: bool,
+    registered: bool,
 }
 impl App {
     pub fn new(
@@ -258,12 +265,17 @@ impl App {
     ) -> Self {
         setup(ctx);
         let cfg = Config::load(&root);
+        let registered = tools::is_registered();
         let folder = cfg.folder();
         let (tx, rx) = mpsc::channel();
 
         let uninstall_launch = matches!(initial, Launch::Uninstall);
         let invalid = matches!(&initial, Launch::InvalidLink(_));
         let (initial_url, status) = match initial {
+            Launch::Updated => (
+                None,
+                format!("Đã cập nhật lên phiên bản {}.", env!("CARGO_PKG_VERSION")),
+            ),
             Launch::Download(url) => (url, "Sẵn sàng".into()),
             Launch::InvalidLink(message) => (Some(String::new()), message),
             Launch::Uninstall => (Some(String::new()), "Sẵn sàng".into()),
@@ -315,6 +327,7 @@ impl App {
             close_after_job: false,
             confirmation: uninstall_launch.then_some(Confirmation::Uninstall),
             uninstall_launch,
+            registered,
         }
     }
     fn report(&mut self, s: String, error: bool) {
@@ -502,6 +515,15 @@ impl App {
                     }
                 }
                 Event::Updated => return true,
+                Event::Imported(count) => {
+                    self.busy = false;
+                    self.cfg = Config::load(&self.root);
+                    self.folder = self.cfg.folder();
+                    self.report(
+                        format!("Đã nhập {count} tệp còn thiếu. Bản cũ được giữ nguyên."),
+                        false,
+                    );
+                }
                 Event::Done(s) => {
                     if let Some(key) = self.pending_preview.take()
                         && let Some(view) = &self.preview
@@ -939,7 +961,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.label(bold("Cài đặt", 25.));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(quiet(concat!("Phiên bản ", env!("CARGO_PKG_VERSION"))));
+                ui.label(quiet(concat!("Portable · ", env!("CARGO_PKG_VERSION"))));
             });
         });
         ui.add_space(12.);
@@ -980,33 +1002,69 @@ impl App {
         ui.add_space(12.);
         ui.separator();
         ui.add_space(9.);
-        ui.label(bold("Mở liên kết từ trình duyệt", 19.));
-        ui.label(quiet("Cho phép nút TẢI VIDEO trên YouTube mở ứng dụng."));
+        ui.label(bold("Tích hợp với Windows", 19.));
+        ui.label(quiet(
+            "Chỉ đăng ký ytdl:// nếu bạn muốn mở ứng dụng từ trình duyệt.",
+        ));
         ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add(button(
-                    "Đăng ký ytdl://",
+                    if self.registered {
+                        "Gỡ liên kết ytdl://"
+                    } else {
+                        "Đăng ký ytdl://"
+                    },
                     Icon::Open,
                     Kind::Normal,
                     vec2(0., 38.),
                 ))
                 .clicked()
             {
-                match std::env::current_exe()
-                    .map_err(anyhow::Error::from)
-                    .and_then(|p| tools::register(&p))
-                {
-                    Ok(()) => self.report("Đã liên kết trình duyệt với ứng dụng.".into(), false),
+                let result = if self.registered {
+                    tools::unregister()
+                } else {
+                    std::env::current_exe()
+                        .map_err(anyhow::Error::from)
+                        .and_then(|p| tools::register(&p))
+                };
+                self.registered = tools::is_registered();
+                match result {
+                    Ok(()) => self.report(
+                        if self.registered {
+                            "Đã liên kết trình duyệt với ứng dụng."
+                        } else {
+                            "Đã gỡ liên kết trình duyệt."
+                        }
+                        .into(),
+                        false,
+                    ),
                     Err(e) => self.report(e.to_string(), true),
                 }
+            }
+            if ui
+                .add(button(
+                    "Tạo lối tắt Desktop",
+                    Icon::Open,
+                    Kind::Normal,
+                    vec2(0., 38.),
+                ))
+                .clicked()
+            {
+                self.begin("Đang tạo lối tắt…", |_, _, notify| {
+                    crate::portable::shortcut()?;
+                    notify(Event::Done("Đã tạo lối tắt trên Desktop.".into()));
+                    Ok(())
+                });
             }
         });
         ui.add_space(12.);
         ui.separator();
         ui.add_space(9.);
         ui.label(bold("Ứng dụng và công cụ", 19.));
-        ui.label(quiet("Kiểm tra phiên bản mới trước khi chọn cài đặt."));
+        ui.label(quiet(
+            "Cập nhật ngay trong thư mục hiện tại, giữ nguyên cấu hình và video.",
+        ));
         ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -1030,6 +1088,40 @@ impl App {
                 .clicked()
             {
                 self.check_update(tools::UpdateKind::Ffmpeg);
+            }
+            if ui
+                .add(button(
+                    "Nhập từ bản cũ",
+                    Icon::Copy,
+                    Kind::Normal,
+                    vec2(0., 38.),
+                ))
+                .on_hover_text(
+                    "Chọn thư mục YouTube Downloader cũ để sao chép cấu hình và công cụ còn thiếu.",
+                )
+                .clicked()
+            {
+                let mut dialog = rfd::FileDialog::new()
+                    .set_title("Chọn thư mục YouTube Downloader cũ mà bạn tin cậy")
+                    .set_parent(self.window.as_ref());
+                if let Some(from) = crate::portable::old_install(&self.root) {
+                    dialog = dialog.set_directory(from);
+                }
+                let Some(from) = dialog.pick_folder() else {
+                    return;
+                };
+                self.begin(
+                    "Đang nhập cấu hình và công cụ…",
+                    move |root, stop, notify| {
+                        let job = tools::Transfer {
+                            stop: &stop,
+                            note: &|_| {},
+                        };
+                        let count = crate::portable::import(&from, &root, &job)?;
+                        notify(Event::Imported(count));
+                        Ok(())
+                    },
+                );
             }
         });
         ui.add_space(12.);

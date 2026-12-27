@@ -18,7 +18,7 @@ pub fn command(p: impl AsRef<OsStr>) -> Command {
     c.creation_flags(0x08000000);
     c
 }
-fn system(name: &str) -> PathBuf {
+pub(crate) fn system(name: &str) -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()))
         .join("System32")
         .join(name)
@@ -295,7 +295,7 @@ fn release_update(release: Release, kind: UpdateKind, name: &str) -> Result<Upda
         .assets
         .into_iter()
         .find(|asset| asset.name == name)
-        .context("Bản phát hành chưa có tệp cài đặt.")?;
+        .context("Bản phát hành chưa có gói cập nhật.")?;
     Ok(Update {
         kind,
         version: release.tag_name.trim_start_matches('v').into(),
@@ -391,7 +391,7 @@ pub fn check_update(root: &Path, kind: UpdateKind, job: &Transfer<'_>) -> Result
                 return Ok(None);
             }
             let name = format!(
-                "YouTubeDownloader-Setup-{}.exe",
+                "YouTubeDownloader-v{}.zip",
                 r.tag_name.trim_start_matches('v')
             );
             release_update(r, kind, &name)?
@@ -471,44 +471,46 @@ impl Update {
     }
 
     fn install_app(self, root: &Path, job: &Transfer<'_>) -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let setup = dir.path().join(&self.package.name);
-        fetch_asset(job, "bộ cài", &self.package, dir.path())?.persist(&setup)?;
-        job.check()?;
-        let mut c = command(&setup);
-        c.arg(format!("/DIR={}", root.display()))
-            .args(["/SILENT", "/UPDATE=1", "/NORESTART"]);
-        if uninstaller(root).is_none() {
-            c.arg("/PORTABLE=1");
-        }
-        c.spawn()?;
-        let _ = dir.keep();
-        Ok(())
-    }
-}
-pub fn uninstaller(root: &Path) -> Option<PathBuf> {
-    (0..100)
-        .map(|i| root.join(format!("unins{i:03}.exe")))
-        .find(|p| p.is_file() && p.with_extension("dat").is_file())
-}
-pub fn uninstall(root: &Path) -> Result<()> {
-    if let Some(p) = uninstaller(root) {
-        command(p).spawn()?;
-    } else {
         ensure!(
-            root.join("package-files.json").is_file(),
-            "Hãy dùng trình gỡ từ bản Setup hoặc mở bản portable đã giải nén đầy đủ."
+            version(&self.version)? > version(env!("CARGO_PKG_VERSION"))?,
+            "Phiên bản không mới hơn."
         );
-        command(system(r"WindowsPowerShell\v1.0\powershell.exe"))
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(root.join("_internal/uninstall_portable.ps1"))
-            .arg("-AppDir")
-            .arg(root)
-            .arg("-ParentId")
-            .arg(std::process::id().to_string())
-            .current_dir(std::env::temp_dir())
-            .spawn()?;
+        let stage = crate::portable::Stage::new(root)?;
+        let zip = fetch_asset(job, "bản portable", &self.package, &stage.path)?;
+        (job.note)("Đang kiểm tra gói cập nhật…");
+        stage.unpack(zip.path())?;
+        drop(zip);
+        job.check()?;
+        stage.start(&self.version, job)
     }
+}
+
+pub fn uninstall(root: &Path) -> Result<()> {
+    crate::portable::check_root(root)?;
+    command(system(r"WindowsPowerShell\v1.0\powershell.exe"))
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(root.join("_internal/uninstall_portable.ps1"))
+        .arg("-AppDir")
+        .arg(root)
+        .arg("-ParentId")
+        .arg(std::process::id().to_string())
+        .current_dir(std::env::temp_dir())
+        .spawn()?;
+    Ok(())
+}
+pub fn is_registered() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Classes\ytdl\shell\open\command")
+        .and_then(|k| k.get_value::<String, _>(""))
+        .is_ok_and(|cmd| cmd.eq_ignore_ascii_case(&format!("\"{}\" \"%1\"", exe.display())))
+}
+pub fn unregister() -> Result<()> {
+    ensure!(is_registered(), "Liên kết hiện thuộc về bản khác.");
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .delete_subkey_all(r"Software\Classes\ytdl")?;
     Ok(())
 }
 pub fn register(exe: &Path) -> Result<()> {

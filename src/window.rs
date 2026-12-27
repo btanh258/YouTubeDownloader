@@ -226,6 +226,7 @@ struct View {
     renderer: EguiSoftwareRender,
     app: App,
     close_requested: bool,
+    confirm_update: bool,
 }
 impl View {
     fn draw(&mut self, ctx: &Context) -> Result<bool> {
@@ -270,6 +271,10 @@ impl View {
         );
         self.window.pre_present_notify();
         pixels.present().map_err(|e| anyhow!("{e}"))?;
+        if std::mem::take(&mut self.confirm_update) {
+            use std::io::Write;
+            let _ = writeln!(std::io::stdout(), "READY {}", env!("CARGO_PKG_VERSION"));
+        }
         Ok(close)
     }
 }
@@ -316,6 +321,7 @@ impl Desktop {
         );
         input.init_accesskit(el, &window, self.proxy.clone());
         let wake = self.proxy.clone();
+        let confirm_update = matches!(self.initial, Some(Launch::Updated));
         let app = App::new(
             &self.ctx,
             self.root.clone(),
@@ -335,6 +341,7 @@ impl Desktop {
             app,
             renderer: EguiSoftwareRender::new(ColorFieldOrder::Bgra).with_caching(false),
             close_requested: false,
+            confirm_update,
         })
     }
 }

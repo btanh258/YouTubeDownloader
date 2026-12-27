@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 mod download;
 mod model;
+mod portable;
 mod tools;
 mod ui;
 mod window;
@@ -35,6 +36,10 @@ fn app() -> Result<()> {
         _ => {}
     }
     let initial = match arg.as_deref() {
+        Some("--update-failed") => {
+            ui::Launch::InvalidLink("Cập nhật thất bại. Đã giữ lại bản cũ.".into())
+        }
+        Some("--after-update") => ui::Launch::Updated,
         Some("--uninstall") => ui::Launch::Uninstall,
         Some(value) => match model::youtube_url(value) {
             Ok(url) => ui::Launch::Download(Some(url)),
@@ -42,11 +47,6 @@ fn app() -> Result<()> {
         },
         None => ui::Launch::Download(None),
     };
-    let packaged = root.join("package-files.json").is_file();
-    if packaged && !matches!(initial, ui::Launch::Uninstall) {
-        tools::register(&exe)?;
-        tools::extension(&root)?;
-    }
     let icon = image::load_from_memory_with_format(
         include_bytes!("../app/icon_Youtube.ico"),
         image::ImageFormat::Ico,
