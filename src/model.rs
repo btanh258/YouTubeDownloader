@@ -256,7 +256,7 @@ mod tests {
         assert_eq!(a.last().unwrap(), &r.url);
     }
     #[test]
-    fn migrate_config() {
+    fn saving_recent_folders_preserves_other_settings() {
         let d = tempfile::tempdir().unwrap();
         let p = d.path();
         fs::write(

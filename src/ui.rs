@@ -241,7 +241,8 @@ pub struct App {
     preview: Option<PreviewView>,
     pending_preview: Option<cache::Key>,
     previews: cache::PreviewCache,
-    wake: Arc<dyn Fn() + Send + Sync>,
+    notify: Notify,
+    wake_pending: Arc<AtomicBool>,
     page: Page,
     status: String,
     title: String,
@@ -251,13 +252,24 @@ pub struct App {
     last: Option<PathBuf>,
     busy: bool,
     stop: Arc<AtomicBool>,
-    tx: mpsc::Sender<Event>,
     rx: mpsc::Receiver<Event>,
     close_after_job: bool,
     confirmation: Option<Confirmation>,
     uninstall_launch: bool,
     registered: bool,
 }
+fn worker_notifier(
+    tx: mpsc::Sender<Event>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+    pending: Arc<AtomicBool>,
+) -> Notify {
+    Arc::new(move |event| {
+        if tx.send(event).is_ok() && !pending.swap(true, Ordering::AcqRel) {
+            wake();
+        }
+    })
+}
+
 impl App {
     pub fn new(
         ctx: &Context,
@@ -271,6 +283,8 @@ impl App {
         let registered = tools::is_registered();
         let folder = cfg.folder();
         let (tx, rx) = mpsc::channel();
+        let wake_pending = Arc::new(AtomicBool::new(false));
+        let notify = worker_notifier(tx, wake, wake_pending.clone());
 
         let uninstall_launch = matches!(initial, Launch::Uninstall);
         let invalid = matches!(&initial, Launch::InvalidLink(_));
@@ -315,7 +329,8 @@ impl App {
             preview: None,
             pending_preview: None,
             previews: Default::default(),
-            wake,
+            notify,
+            wake_pending,
             page: Page::Download,
             status,
             title: String::new(),
@@ -325,7 +340,6 @@ impl App {
             last: None,
             busy: false,
             stop: Default::default(),
-            tx,
             rx,
             close_after_job: false,
             confirmation: uninstall_launch.then_some(Confirmation::Uninstall),
@@ -350,14 +364,8 @@ impl App {
         let stop = self.stop.clone();
         self.progress = None;
         self.report(label.into(), false);
-        let tx = self.tx.clone();
-        let wake = self.wake.clone();
+        let notify = self.notify.clone();
         let root = self.root.clone();
-        let notify: Notify = Arc::new(move |e| {
-            if tx.send(e).is_ok() {
-                wake();
-            }
-        });
         thread::spawn(move || {
             if let Err(e) = work(root, stop, notify.clone()) {
                 if e.is::<tools::Cancelled>() {
@@ -435,6 +443,8 @@ impl App {
         );
     }
     pub fn events(&mut self, ctx: &Context) -> bool {
+        // Reset before draining so a concurrent send can always schedule the next pass.
+        self.wake_pending.swap(false, Ordering::AcqRel);
         while let Ok(e) = self.rx.try_recv() {
             if self.stop.load(Ordering::Relaxed)
                 && matches!(
@@ -518,15 +528,6 @@ impl App {
                     }
                 }
                 Event::Updated => return true,
-                Event::Imported(count) => {
-                    self.busy = false;
-                    self.cfg = Config::load(&self.root);
-                    self.folder = self.cfg.folder();
-                    self.report(
-                        format!("Đã nhập {count} tệp còn thiếu. Bản cũ được giữ nguyên."),
-                        false,
-                    );
-                }
                 Event::Done(s) => {
                     if let Some(key) = self.pending_preview.take()
                         && let Some(view) = &self.preview
@@ -1092,40 +1093,6 @@ impl App {
             {
                 self.check_update(tools::UpdateKind::Ffmpeg);
             }
-            if ui
-                .add(button(
-                    "Nhập từ bản cũ",
-                    Icon::Copy,
-                    Kind::Normal,
-                    vec2(0., 38.),
-                ))
-                .on_hover_text(
-                    "Chọn thư mục YouTube Downloader cũ để sao chép cấu hình và công cụ còn thiếu.",
-                )
-                .clicked()
-            {
-                let mut dialog = rfd::FileDialog::new()
-                    .set_title("Chọn thư mục YouTube Downloader cũ mà bạn tin cậy")
-                    .set_parent(self.window.as_ref());
-                if let Some(from) = crate::portable::old_install(&self.root) {
-                    dialog = dialog.set_directory(from);
-                }
-                let Some(from) = dialog.pick_folder() else {
-                    return;
-                };
-                self.begin(
-                    "Đang nhập cấu hình và công cụ…",
-                    move |root, stop, notify| {
-                        let job = tools::Transfer {
-                            stop: &stop,
-                            note: &|_| {},
-                        };
-                        let count = crate::portable::import(&from, &root, &job)?;
-                        notify(Event::Imported(count));
-                        Ok(())
-                    },
-                );
-            }
         });
         ui.add_space(12.);
         ui.separator();
@@ -1405,5 +1372,35 @@ impl App {
                     });
             });
         self.show_confirmation(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn one_wakeup_per_burst_preserves_every_event() {
+        let count = Arc::new(AtomicUsize::new(0));
+        let counter = count.clone();
+        let pending = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        let notify = worker_notifier(
+            tx,
+            Arc::new(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }),
+            pending.clone(),
+        );
+        for i in 0..100 {
+            notify(Event::Percent(i as f32 / 100.0, "tệp"));
+        }
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+        pending.swap(false, Ordering::AcqRel);
+        assert_eq!(rx.try_iter().count(), 100);
+        notify(Event::Done("ok".into()));
+        assert_eq!(count.load(Ordering::Relaxed), 2);
+        assert!(matches!(rx.try_recv(), Ok(Event::Done(_))));
     }
 }

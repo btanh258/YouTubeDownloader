@@ -8,7 +8,11 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::SystemTime,
 };
 pub const REPO: &str = "btanh258/YouTubeDownloader";
 pub fn command(p: impl AsRef<OsStr>) -> Command {
@@ -335,11 +339,54 @@ pub fn check_update(root: &Path, kind: UpdateKind, job: &Transfer<'_>) -> Result
     Ok(Some(update))
 }
 
-pub fn ffmpeg(root: &Path, job: &Transfer<'_>) -> Result<()> {
-    if FFMPEG_TOOLS
-        .iter()
-        .all(|name| tool_version(&root.join("Tools"), name).is_some())
+// Cache only successful preflight checks. Manual update checks still read
+// the actual versions, and changed or missing files invalidate this entry.
+#[derive(PartialEq)]
+struct ToolPair {
+    dir: PathBuf,
+    stamps: [(u64, SystemTime, SystemTime); 2],
+}
+
+impl ToolPair {
+    fn read(dir: &Path) -> Option<Self> {
+        let stamp = |name: &str| {
+            let m = fs::metadata(dir.join(name)).ok()?;
+            Some((m.len(), m.created().ok()?, m.modified().ok()?))
+        };
+        Some(Self {
+            dir: dir.to_owned(),
+            stamps: [stamp(FFMPEG_TOOLS[0])?, stamp(FFMPEG_TOOLS[1])?],
+        })
+    }
+}
+
+fn tools_ready(
+    dir: &Path,
+    cache: &Mutex<Option<ToolPair>>,
+    mut probe: impl FnMut(&Path, &str) -> bool,
+) -> bool {
+    let current = ToolPair::read(dir);
     {
+        let mut last = cache.lock().unwrap();
+        if current.is_some() && *last == current {
+            return true;
+        }
+        *last = None;
+    }
+    if !FFMPEG_TOOLS.iter().all(|name| probe(dir, name)) {
+        return false;
+    }
+    if current.is_some() && current == ToolPair::read(dir) {
+        *cache.lock().unwrap() = current;
+    }
+    true
+}
+
+pub fn ffmpeg(root: &Path, job: &Transfer<'_>) -> Result<()> {
+    static READY: Mutex<Option<ToolPair>> = Mutex::new(None);
+    if tools_ready(&root.join("Tools"), &READY, |dir, name| {
+        tool_version(dir, name).is_some()
+    }) {
         return Ok(());
     }
     if let Some(update) = check_update(root, UpdateKind::Ffmpeg, job)? {
@@ -491,7 +538,52 @@ pub fn open_file(p: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::version;
+    use super::*;
+
+    #[test]
+    fn preflight_invalidates_on_change_missing_file_and_failure() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path();
+        let cache = Mutex::new(None);
+        for name in FFMPEG_TOOLS {
+            fs::write(dir.join(name), "one")?;
+        }
+        assert!(tools_ready(dir, &cache, |_, _| true));
+        assert!(tools_ready(dir, &cache, |_, _| panic!("redundant process")));
+        fs::write(dir.join(FFMPEG_TOOLS[0]), "changed")?;
+        assert!(!tools_ready(dir, &cache, |_, _| false));
+        assert!(tools_ready(dir, &cache, |_, _| true));
+        fs::remove_file(dir.join(FFMPEG_TOOLS[1]))?;
+        assert!(!tools_ready(dir, &cache, |d, n| d.join(n).is_file()));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires FFmpeg and ffprobe in YTDL_TEST_TOOLS/Tools"]
+    fn measure_preflight() -> Result<()> {
+        use std::time::Instant;
+        let dir = PathBuf::from(std::env::var("YTDL_TEST_TOOLS")?).join("Tools");
+        let cache = Mutex::new(None);
+        let probe = |d: &Path, n: &str| tool_version(d, n).is_some();
+        assert!(tools_ready(&dir, &cache, probe));
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for _ in 0..15 {
+            let t = Instant::now();
+            assert!(FFMPEG_TOOLS.iter().all(|n| probe(&dir, n)));
+            before.push(t.elapsed());
+            let t = Instant::now();
+            assert!(tools_ready(&dir, &cache, probe));
+            after.push(t.elapsed());
+        }
+        before.sort();
+        after.sort();
+        println!(
+            "Median warm preflight (15 samples): {:?} -> {:?}",
+            before[7], after[7]
+        );
+        Ok(())
+    }
 
     #[test]
     fn matches_installed_ffmpeg_version_with_release_tag() {

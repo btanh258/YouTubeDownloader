@@ -235,7 +235,6 @@ pub enum Event {
     Done(String),
     Error(String),
     Updated,
-    Imported(usize),
     UpdateAvailable(tools::Update),
     Cancelled,
 }

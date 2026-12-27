@@ -270,89 +270,12 @@ fn shell_link(exe: &Path, path: &Path, remove: bool) -> Result<()> {
     }
     Ok(())
 }
-pub fn old_install(root: &Path) -> Option<PathBuf> {
-    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
-    let key = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey(
-            r"Software\Microsoft\Windows\CurrentVersion\Uninstall\YouTubeDownloader-btanh258_is1",
-        )
-        .ok()?;
-    let from = PathBuf::from(key.get_value::<String, _>("InstallLocation").ok()?);
-    (from.is_absolute()
-        && from.join(EXE).is_file()
-        && from.join("unins000.dat").is_file()
-        && from.canonicalize().ok()? != root.canonicalize().ok()?)
-    .then_some(from)
-}
-
-pub fn import(from: &Path, root: &Path, job: &Transfer<'_>) -> Result<usize> {
-    ensure!(
-        from.join("package-files.json").is_file()
-            && from.join(EXE).is_file()
-            && from.canonicalize()? != root.canonicalize()?,
-        "Hãy chọn thư mục chứa bản YouTube Downloader cũ."
-    );
-    let mut count = 0;
-    for name in [
-        "config.json",
-        "_internal/yt-dlp.exe",
-        "_internal/deno.exe",
-        "ffmpeg.exe",
-        "ffprobe.exe",
-    ] {
-        job.check()?;
-        let src = from.join(name);
-        let dest = if name == "config.json" {
-            root.join(name)
-        } else {
-            root.join("Tools")
-                .join(Path::new(name).file_name().unwrap())
-        };
-        if !src.is_file() || dest.try_exists()? {
-            continue;
-        }
-        for p in [src.parent().unwrap(), dest.parent().unwrap(), &src] {
-            reject_link(p)?
-        }
-        fs::create_dir_all(dest.parent().unwrap())?;
-        let mut temp = tempfile::NamedTempFile::new_in(dest.parent().unwrap())?;
-        io::copy(&mut fs::File::open(src)?, &mut temp)?;
-        job.check()?;
-        temp.persist_noclobber(dest)?;
-        count += 1;
-    }
-    Ok(count)
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::fs::File;
     use std::sync::atomic::AtomicBool;
-
-    #[test]
-    fn migration_is_opt_in_and_never_overwrites_files() -> Result<()> {
-        let src = tempfile::tempdir()?;
-        let dst = tempfile::tempdir()?;
-        File::create(src.path().join(EXE))?;
-        File::create(src.path().join("package-files.json"))?;
-        fs::create_dir(src.path().join("_internal"))?;
-        fs::write(src.path().join("_internal/deno.exe"), "tool")?;
-        fs::write(src.path().join("config.json"), "old")?;
-        fs::write(src.path().join("personal.mp4"), "private")?;
-        fs::write(dst.path().join("config.json"), "new")?;
-        let job = Transfer {
-            stop: &AtomicBool::new(false),
-            note: &|_| {},
-        };
-        assert_eq!(import(src.path(), dst.path(), &job)?, 1);
-        assert_eq!(import(src.path(), dst.path(), &job)?, 0);
-        assert_eq!(fs::read(dst.path().join("config.json"))?, b"new");
-        assert_eq!(fs::read(dst.path().join("Tools/deno.exe"))?, b"tool");
-        assert_eq!(fs::read(src.path().join("_internal/deno.exe"))?, b"tool");
-        assert!(!dst.path().join("personal.mp4").exists());
-        Ok(())
-    }
 
     #[test]
     fn stage_does_not_touch_neighbors() -> Result<()> {
@@ -367,7 +290,11 @@ mod tests {
             stop: &AtomicBool::new(false),
             note: &|_| {},
         };
-        assert!(stage.install(next, "3.4.0", &job).is_err());
+        assert!(
+            stage
+                .install(next, env!("CARGO_PKG_VERSION"), &job)
+                .is_err()
+        );
         assert_eq!(fs::read(&exe)?, b"old");
         assert!(!staging(&exe).exists());
         Ok(())

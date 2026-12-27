@@ -1,8 +1,8 @@
-# YouTube Downloader 3.4.0 Portable
+# YouTube Downloader 3.4.1 Portable
 
 Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên Windows x64. Dán liên kết để xem thông tin video, chọn từng mục trong playlist và theo dõi tiến độ tải.
 
-**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.4.0/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.4.0)
+**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.4.1/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.4.1)
 
 Tải một tệp EXE và mở trực tiếp. Bạn có thể đặt EXE trên Desktop, trong Downloads hoặc trên USB. Ứng dụng chỉ tạo lối tắt và đăng ký liên kết trình duyệt khi bạn chọn trong **Cài đặt**.
 
@@ -39,14 +39,11 @@ Chọn **Cài đặt → Mở dữ liệu** để xem thư mục của tài kho�
 
 ## Chuyển từ 3.3.0 hoặc cũ hơn
 
-Trình cập nhật 3.3.0 tìm ZIP, còn 3.2.0 tìm bộ cài. Tải EXE 3.4.0 thủ công một lần và đặt bên ngoài thư mục cũ. Nếu đã gỡ bản cũ, chỉ cần chạy EXE.
-
-- Để giữ cấu hình và công cụ, chọn **Cài đặt → Nhập từ bản cũ**, sau đó chọn thư mục chứa ứng dụng cũ mà bạn tin cậy. Chỉ các tệp còn thiếu được sao chép. Video vẫn được giữ nguyên tại thư mục lưu.
-- Kiểm tra lại thư mục video. Nếu dùng tiện ích trình duyệt, hãy nạp tiện ích từ đường dẫn mới rồi đăng ký lại `ytdl://`.
+Tải tệp EXE mới thủ công một lần, đặt bên ngoài thư mục cũ và chọn lại thư mục lưu video. Ứng dụng sẽ tải các công cụ còn thiếu khi cần. Video đã tải vẫn ở vị trí cũ. Nếu dùng tiện ích trình duyệt, hãy nạp tiện ích từ đường dẫn mới rồi đăng ký lại `ytdl://`.
 
 ## Cập nhật và gỡ ứng dụng
 
-- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE.
+- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE. Khi cập nhật từ 3.4.0 lên 3.4.1, ứng dụng tiếp tục dùng cấu hình và công cụ trong cùng thư mục dữ liệu.
 - Trong lúc thay tệp, ứng dụng dùng thư mục tạm có đuôi `.ytdl-update` cạnh EXE. Bản cũ chỉ đóng khi bản mới vẽ được cửa sổ và xác nhận đúng phiên bản. Nếu khởi động thất bại, ứng dụng thử khôi phục EXE trước. Nếu mất điện trong lúc cập nhật, hãy giữ tệp `previous.exe` trong thư mục tạm để phục hồi.
 - Khi di chuyển EXE, có thể tạo lại lối tắt Desktop và đăng ký lại liên kết trình duyệt trong **Cài đặt**.
 - Để giữ cấu hình và công cụ, chỉ xóa EXE sau khi đóng ứng dụng. **Cài đặt → Gỡ ứng dụng** xóa cả tệp chạy, các tệp dữ liệu do ứng dụng quản lý, lối tắt và đăng ký trình duyệt trỏ tới bản này. Các bản EXE của cùng tài khoản dùng chung dữ liệu. Video đã tải được giữ lại.
@@ -62,12 +59,17 @@ Trình cập nhật 3.3.0 tìm ZIP, còn 3.2.0 tìm bộ cài. Tải EXE 3.4.0 t
 
 Ứng dụng tải yt-dlp khi cần xem thông tin hoặc tải tệp lần đầu. Khi xem trước, ứng dụng chỉ yêu cầu các trường cần hiển thị và thử lấy thông tin trước khi dùng Deno. Nếu cần bổ sung thông tin hoặc khi tải tệp, ứng dụng chuẩn bị Deno để yt-dlp tìm đủ các lựa chọn chất lượng. Khi tải media, ứng dụng cũng tải FFmpeg và ffprobe từ GitHub Releases của Gyan nếu cần, với gyan.dev làm nguồn dự phòng. Trong khi tải công cụ, ứng dụng hiển thị dung lượng đã tải và cho phép hủy. Ứng dụng xác minh SHA-256 của các gói tải về và dùng lại các công cụ đã có ở lần sau. Các nút cập nhật kiểm tra phiên bản trước. Với FFmpeg, chọn **Cài đặt** khi có bản mới.
 
-## Hiệu suất bản 3.2
+## Hiệu suất
+
+- Từ bản 3.4.1, sau lần kiểm tra FFmpeg và ffprobe thành công, các lượt tải tiếp theo trong cùng phiên chỉ kiểm tra thông tin tệp. Nếu tệp thay đổi hoặc bị thiếu, ứng dụng kiểm tra lại. Nút **Cập nhật FFmpeg** vẫn đọc trực tiếp phiên bản công cụ.
+- Khi nhiều thông báo tiến độ đến liên tiếp trước khi giao diện kịp xử lý, ứng dụng chỉ gửi một yêu cầu đánh thức giao diện và giữ đủ các thông báo.
 
 - Playlist hiển thị dần theo từng nhóm video. Ứng dụng giữ nguyên vị trí gốc và kiểm tra lại ID khi tải các mục đã chọn.
 - Ứng dụng lưu kết quả xem trước trong RAM tối đa 5 phút, giới hạn 8 liên kết và tổng cộng 2.000 dòng playlist. Chọn **Làm mới** trong playlist để đọc lại từ YouTube.
 - Khi thu nhỏ cửa sổ, ứng dụng tiếp tục xử lý tiến độ và tạm dừng vẽ giao diện. Khi hủy, Windows Job Object dừng các tiến trình con của yt-dlp.
 - Số phân đoạn tải song song phụ thuộc số luồng CPU khả dụng, tối đa 2 cho MP3, 3 cho playlist MP4 và 4 cho video MP4 riêng lẻ.
+
+Để đo riêng thời gian kiểm tra công cụ, đặt `YTDL_TEST_TOOLS` tới thư mục dữ liệu thử nghiệm có sẵn FFmpeg và ffprobe trong `Tools`, rồi chạy `cargo test --release --locked measure_preflight -- --ignored --nocapture`. Kiểm thử so sánh trung vị của 15 lần chạy lệnh đọc phiên bản với 15 lần dùng lại kết quả trong cùng phiên.
 
 [Xem số liệu RAM, CPU và thời gian xử lý](docs/performance.md)
 
