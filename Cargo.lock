@@ -909,18 +909,11 @@ dependencies = [
  "bytemuck",
  "ecolor",
  "emath",
- "epaint_default_fonts",
  "log",
  "nohash-hasher",
  "parking_lot",
  "profiling",
 ]
-
-[[package]]
-name = "epaint_default_fonts"
-version = "0.33.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5c4fbe202b6578d3d56428fa185cdf114a05e49da05f477b3c7f0fbb221f1862"
 
 [[package]]
 name = "equivalent"
@@ -2286,6 +2279,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "self-replace"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "609c5606d9d357b26e4ee1a7a01beac396628d0fa01ebbade2a09cefb88e65af"
+dependencies = [
+ "fastrand",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3478,7 +3482,7 @@ dependencies = [
 
 [[package]]
 name = "youtube-downloader"
-version = "3.3.0"
+version = "3.4.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3490,12 +3494,14 @@ dependencies = [
  "image",
  "percent-encoding",
  "rfd",
+ "self-replace",
  "serde",
  "serde_json",
  "sha2",
  "softbuffer",
  "tempfile",
  "url",
+ "windows",
  "windows-sys 0.61.2",
  "winreg",
  "winresource",

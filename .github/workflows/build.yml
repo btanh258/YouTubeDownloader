@@ -1,4 +1,4 @@
-name: Build portable ZIP
+name: Build standalone EXE
 
 on:
   push:
@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag cua release can gan file (vd v3.3.0)'
+        description: 'Tag cua release can gan file (vd v3.4.0)'
         required: true
-        default: 'v3.3.0'
+        default: 'v3.4.0'
 
 permissions:
   contents: write
@@ -24,7 +24,7 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
-      - name: Build and test portable ZIP
+      - name: Build and test standalone EXE
         env:
           REQUESTED_TAG: ${{ inputs.tag }}
         run: |
@@ -33,15 +33,23 @@ jobs:
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag mismatch' }
           if ($env:REQUESTED_TAG -and $env:REQUESTED_TAG -ne $tag) { throw 'Requested version mismatch' }
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
-          .\build.ps1 -Test
+          cargo build --release --locked
+          if ($LASTEXITCODE) { throw 'Build failed' }
+          $env:YTDL_TEST_APP = (Resolve-Path 'target/release/YouTubeDownloader.exe').Path
+          if ((& $env:YTDL_TEST_APP --version | Out-String).Trim() -ne $ver) { throw 'Version mismatch' }
+          cargo test --locked --release
+          if ($LASTEXITCODE) { throw 'Tests failed' }
+          cargo test --locked --release single_exe_update -- --ignored
+          if ($LASTEXITCODE) { throw 'Update test failed' }
+          node tests/extension-navigation.cjs
 
-      - name: Publish portable ZIP
+      - name: Publish standalone EXE
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:RELEASE_TAG
-          $asset = "Output/YouTubeDownloader-$tag.zip"
+          $asset = "target/release/YouTubeDownloader.exe"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $asset --clobber

@@ -7,10 +7,8 @@ use std::{
     io::{self, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::Command,
     sync::atomic::{AtomicBool, Ordering},
-    thread,
-    time::{Duration, Instant},
 };
 pub const REPO: &str = "btanh258/YouTubeDownloader";
 pub fn command(p: impl AsRef<OsStr>) -> Command {
@@ -47,75 +45,6 @@ impl Transfer<'_> {
         Ok(())
     }
 
-    fn download(&self, url: &str, dest: &Path, label: Option<&str>) -> Result<()> {
-        self.check()?;
-        let mut child = command(system("curl.exe"))
-            .args([
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "--connect-timeout",
-                "15",
-                "--speed-limit",
-                "1",
-                "--speed-time",
-                "30",
-                "--max-time",
-                if label.is_some() { "900" } else { "45" },
-                "-A",
-                "YouTubeDownloader",
-            ])
-            .arg("-o")
-            .arg(dest)
-            .arg(url)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()?;
-        let mut last_update = Instant::now();
-        let mut last_bytes = 0;
-        loop {
-            if let Err(e) = self.check() {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(e);
-            }
-            if let Some(status) = child.try_wait()? {
-                let out = child.wait_with_output()?;
-                if status.code() == Some(28) {
-                    bail!("Kết nối tải xuống quá thời gian chờ. Hãy thử lại.");
-                }
-                ensure!(
-                    status.success(),
-                    "{}",
-                    String::from_utf8_lossy(&out.stderr).trim()
-                );
-                return Ok(());
-            }
-            if let Some(label) = label
-                && last_update.elapsed() >= Duration::from_millis(800)
-            {
-                last_update = Instant::now();
-                if let Ok(info) = fs::metadata(dest)
-                    && info.len() != last_bytes
-                {
-                    let bytes = info.len();
-                    last_bytes = bytes;
-                    (self.note)(&format!(
-                        "Đang tải {label}… {:.1} MiB",
-                        bytes as f64 / 1_048_576.
-                    ));
-                }
-            }
-            thread::sleep(Duration::from_millis(120));
-        }
-    }
-
     pub fn thumbnail(&self, video_id: &str) -> Option<image::RgbaImage> {
         let bytes = self
             .get(&format!("https://i.ytimg.com/vi/{video_id}/default.jpg"))
@@ -133,9 +62,9 @@ impl Transfer<'_> {
     }
 
     fn get(&self, url: &str) -> Result<Vec<u8>> {
-        let tmp = tempfile::NamedTempFile::new()?;
-        self.download(url, tmp.path(), None)?;
-        Ok(fs::read(tmp.path())?)
+        let mut bytes = vec![];
+        crate::http::download(self, url, &mut bytes, None)?;
+        Ok(bytes)
     }
 }
 
@@ -168,7 +97,8 @@ fn fetch(
     );
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     (job.note)(&format!("Đang tải {label}…"));
-    job.download(url, tmp.path(), Some(label))?;
+    crate::http::download(job, url, tmp.as_file_mut(), Some(label))?;
+    std::io::Seek::rewind(tmp.as_file_mut())?;
     (job.note)(&format!("Đang xác minh {label}…"));
     let mut h = Sha256::new();
     io::copy(tmp.as_file_mut(), &mut h)?;
@@ -229,7 +159,7 @@ pub fn engine(root: &Path, job: &Transfer<'_>) -> Result<(PathBuf, PathBuf)> {
 }
 
 pub fn downloader(root: &Path, job: &Transfer<'_>) -> Result<PathBuf> {
-    let dir = root.join("_internal");
+    let dir = root.join("Tools");
     fs::create_dir_all(&dir)?;
     let yt = dir.join("yt-dlp.exe");
     if !yt.is_file() {
@@ -248,7 +178,8 @@ pub fn downloader(root: &Path, job: &Transfer<'_>) -> Result<PathBuf> {
 
 pub fn deno(root: &Path, job: &Transfer<'_>) -> Result<PathBuf> {
     job.check()?;
-    let dir = root.join("_internal");
+    let dir = root.join("Tools");
+    fs::create_dir_all(&dir)?;
     let deno = dir.join("deno.exe");
     if !deno.is_file() {
         (job.note)("Đang tìm bản Deno…");
@@ -390,15 +321,11 @@ pub fn check_update(root: &Path, kind: UpdateKind, job: &Transfer<'_>) -> Result
             if version(&r.tag_name)? <= version(env!("CARGO_PKG_VERSION"))? {
                 return Ok(None);
             }
-            let name = format!(
-                "YouTubeDownloader-v{}.zip",
-                r.tag_name.trim_start_matches('v')
-            );
-            release_update(r, kind, &name)?
+            release_update(r, kind, crate::portable::EXE)?
         }
         UpdateKind::Ffmpeg => {
             let update = ffmpeg_release(job)?;
-            if !ffmpeg_needs_update(root, version(&update.version)?)? {
+            if !ffmpeg_needs_update(&root.join("Tools"), version(&update.version)?)? {
                 return Ok(None);
             }
             update
@@ -411,7 +338,7 @@ pub fn check_update(root: &Path, kind: UpdateKind, job: &Transfer<'_>) -> Result
 pub fn ffmpeg(root: &Path, job: &Transfer<'_>) -> Result<()> {
     if FFMPEG_TOOLS
         .iter()
-        .all(|name| tool_version(root, name).is_some())
+        .all(|name| tool_version(&root.join("Tools"), name).is_some())
     {
         return Ok(());
     }
@@ -424,12 +351,13 @@ pub fn ffmpeg(root: &Path, job: &Transfer<'_>) -> Result<()> {
 impl Update {
     pub fn install(self, root: &Path, job: &Transfer<'_>) -> Result<bool> {
         match self.kind {
-            UpdateKind::App => self.install_app(root, job).map(|()| true),
-            UpdateKind::Ffmpeg => self.install_ffmpeg(root, job),
+            UpdateKind::App => self.install_app(job).map(|()| true),
+            UpdateKind::Ffmpeg => self.install_ffmpeg(&root.join("Tools"), job),
         }
     }
 
     fn install_ffmpeg(self, root: &Path, job: &Transfer<'_>) -> Result<bool> {
+        fs::create_dir_all(root)?;
         let target = version(&self.version)?;
         if !ffmpeg_needs_update(root, target)? {
             return Ok(false);
@@ -470,34 +398,18 @@ impl Update {
         Ok(true)
     }
 
-    fn install_app(self, root: &Path, job: &Transfer<'_>) -> Result<()> {
+    fn install_app(self, job: &Transfer<'_>) -> Result<()> {
         ensure!(
             version(&self.version)? > version(env!("CARGO_PKG_VERSION"))?,
             "Phiên bản không mới hơn."
         );
-        let stage = crate::portable::Stage::new(root)?;
-        let zip = fetch_asset(job, "bản portable", &self.package, &stage.path)?;
-        (job.note)("Đang kiểm tra gói cập nhật…");
-        stage.unpack(zip.path())?;
-        drop(zip);
-        job.check()?;
-        stage.start(&self.version, job)
+        let stage = crate::portable::Stage::new(std::env::current_exe()?)?;
+        let next = fetch_asset(job, "phiên bản mới", &self.package, &stage.path)?;
+        (job.note)("Đang mở phiên bản mới…");
+        stage.install(next, &self.version, job).map(|_| ())
     }
 }
 
-pub fn uninstall(root: &Path) -> Result<()> {
-    crate::portable::check_root(root)?;
-    command(system(r"WindowsPowerShell\v1.0\powershell.exe"))
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(root.join("_internal/uninstall_portable.ps1"))
-        .arg("-AppDir")
-        .arg(root)
-        .arg("-ParentId")
-        .arg(std::process::id().to_string())
-        .current_dir(std::env::temp_dir())
-        .spawn()?;
-    Ok(())
-}
 pub fn is_registered() -> bool {
     let Ok(exe) = std::env::current_exe() else {
         return false;

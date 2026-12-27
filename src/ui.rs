@@ -62,28 +62,31 @@ fn check<'a>(ui: &mut Ui, checked: &'a mut bool, label: impl IntoAtoms<'a>) -> R
     .inner
 }
 fn setup(ctx: &Context) {
-    let mut fonts = FontDefinitions::default();
-    let font_dir =
-        PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into()))
-            .join("Fonts");
-    for (k, file) in [("ui", "segoeui.ttf"), ("display", "seguisb.ttf")] {
-        if let Ok(bytes) = std::fs::read(font_dir.join(file)) {
+    // Windows supplies these fonts. Avoid shipping egui's four extra font files.
+    let mut fonts = FontDefinitions::empty();
+    let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| r"C:\Windows".into()))
+        .join("Fonts");
+    for (name, files) in [
+        ("ui", ["segoeui.ttf", "arial.ttf", "tahoma.ttf"]),
+        ("display", ["seguisb.ttf", "arialbd.ttf", "tahomabd.ttf"]),
+    ] {
+        if let Some(bytes) = files.iter().find_map(|f| std::fs::read(dir.join(f)).ok()) {
             fonts
                 .font_data
-                .insert(k.into(), Arc::new(FontData::from_owned(bytes)));
+                .insert(name.into(), Arc::new(FontData::from_owned(bytes)));
         }
     }
-    if fonts.font_data.contains_key("ui") {
-        fonts
-            .families
-            .get_mut(&FontFamily::Proportional)
-            .unwrap()
-            .insert(0, "ui".into());
-    }
-    let mut display = fonts.families[&FontFamily::Proportional].clone();
-    if fonts.font_data.contains_key("display") {
-        display.insert(0, "display".into());
-    }
+    let regular: Vec<String> = ["ui", "display"]
+        .into_iter()
+        .filter(|n| fonts.font_data.contains_key(*n))
+        .map(String::from)
+        .collect();
+    let mut display = regular.clone();
+    display.reverse();
+    fonts
+        .families
+        .insert(FontFamily::Proportional, regular.clone());
+    fonts.families.insert(FontFamily::Monospace, regular);
     fonts
         .families
         .insert(FontFamily::Name("display".into()), display);
@@ -128,7 +131,7 @@ impl Confirmation {
             ),
             Self::Uninstall => (
                 "Gỡ YouTube Downloader?",
-                "Tiếp tục để gỡ ứng dụng khỏi máy. Các tệp bạn đã tải sẽ được giữ lại.".into(),
+                "Gỡ tệp EXE này, cấu hình và công cụ dùng chung của tài khoản Windows. Các video đã tải được giữ lại.".into(),
                 "Giữ ứng dụng",
                 "Gỡ ứng dụng",
             ),
@@ -1063,7 +1066,7 @@ impl App {
         ui.add_space(9.);
         ui.label(bold("Ứng dụng và công cụ", 19.));
         ui.label(quiet(
-            "Cập nhật ngay trong thư mục hiện tại, giữ nguyên cấu hình và video.",
+            "Bản mới thay thế tệp EXE tại chỗ. Dữ liệu được lưu riêng theo tài khoản Windows.",
         ));
         ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
@@ -1128,6 +1131,19 @@ impl App {
         ui.separator();
         ui.add_space(9.);
         ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(button(
+                    "Mở dữ liệu",
+                    Icon::Folder,
+                    Kind::Normal,
+                    vec2(0., 34.),
+                ))
+                .on_hover_text(self.root.display().to_string())
+                .clicked()
+                && let Err(e) = tools::open_folder(&self.root)
+            {
+                self.report(e.to_string(), true);
+            }
             ui.hyperlink_to(
                 "Dự án trên GitHub",
                 "https://github.com/btanh258/YouTubeDownloader",
@@ -1229,7 +1245,7 @@ impl App {
                     Ok(())
                 })
             }
-            Confirmation::Uninstall => match tools::uninstall(&self.root) {
+            Confirmation::Uninstall => match crate::portable::uninstall(&self.root) {
                 Ok(()) => ctx.send_viewport_cmd(ViewportCommand::Close),
                 Err(e) => {
                     self.uninstall_launch = false;

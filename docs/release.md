@@ -1,15 +1,16 @@
-## YouTube Downloader 3.3.0 Portable · Windows x64
+## YouTube Downloader 3.4.0 · Windows x64
 
-Tải **YouTubeDownloader-v3.3.0.zip**, giải nén toàn bộ vào thư mục riêng có quyền ghi rồi mở **YouTubeDownloader.exe**. Giữ nguyên hai thư mục `_internal` và `extension` bên cạnh tệp chạy.
+Tải **[YouTubeDownloader.exe](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.4.0/YouTubeDownloader.exe)** và mở trực tiếp. Đây là tệp duy nhất cần tải. Ứng dụng tự chuẩn bị yt-dlp, Deno, FFmpeg và ffprobe khi cần. Lần tải đầu tiên cần Internet và đủ dung lượng trống cho các công cụ.
 
-### Nếu đang dùng 3.2.0 hoặc cũ hơn
+### Chuyển từ phiên bản cũ
 
-Trình cập nhật cũ chỉ tìm bộ cài EXE. Hãy tải ZIP thủ công một lần. Đóng bản cũ và giải nén bản mới vào một thư mục khác. Trong bản portable, chọn **Cài đặt → Nhập từ bản cũ** rồi chọn thư mục ứng dụng cũ. Chỉ các tệp cấu hình và công cụ còn thiếu được sao chép. Kiểm tra thư mục lưu video và chạy thử trước khi gỡ bản cũ bằng Windows.
+Bản 3.3.0 tìm ZIP khi cập nhật, còn các bản trước đó tìm bộ cài. Hãy tải thủ công EXE 3.4.0 một lần, đặt ngoài thư mục cũ và chọn **Cài đặt → Nhập từ bản cũ** nếu muốn dùng lại cấu hình và công cụ. Nếu bạn đã gỡ bản cũ, có thể bỏ qua bước nhập.
 
 ### Có gì mới
 
-- Từ 3.3.0, **Cập nhật ứng dụng** kiểm tra phiên bản và SHA-256 của ZIP, cập nhật ngay trong thư mục hiện tại và mở lại ứng dụng. Nếu thay tệp hoặc khởi động bản mới thất bại, trình cập nhật thử khôi phục bản trước.
-- Ứng dụng chỉ tạo lối tắt Desktop và đăng ký `ytdl://` khi bạn yêu cầu. Nếu dùng Chrome hoặc Edge, hãy nạp lại tiện ích từ thư mục mới và đăng ký liên kết trong **Cài đặt**.
-- Giữ nguyên tải MP4, MP3, chọn video theo playlist và giao diện sáng tối theo Windows.
+- Giao diện, trình cập nhật, tải công cụ và các thao tác với Windows được viết bằng Rust. Tệp EXE tận dụng phông chữ hệ thống và WinHTTP. Không cần chạy script PowerShell.
+- Chọn **Cài đặt → Mở dữ liệu** để xem `%LOCALAPPDATA%\YouTubeDownloader\Data`. Có thể đặt thư mục cha khác bằng biến môi trường `YTDL_DATA_HOME`. Các tệp video và âm thanh vẫn nằm ở nơi bạn chọn.
+- **Cập nhật ứng dụng** kiểm tra phiên bản và SHA-256, thay EXE tại chỗ và đợi cửa sổ mới xác nhận phiên bản. Ứng dụng thử khôi phục khi không mở được bản mới.
+- Tiện ích trình duyệt được nhúng sẵn. Nếu dùng Chrome hoặc Edge, nạp lại tiện ích từ đường dẫn trong **Cài đặt** và chọn **Đăng ký ytdl://**.
 
-[Xem giao diện và hướng dẫn chuyển đổi](https://github.com/btanh258/YouTubeDownloader/tree/v3.3.0#readme)
+[Xem giao diện và hướng dẫn sử dụng](https://github.com/btanh258/YouTubeDownloader/tree/v3.4.0#readme)

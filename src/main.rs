@@ -1,12 +1,13 @@
 #![windows_subsystem = "windows"]
 mod download;
+mod http;
 mod model;
 mod portable;
 mod tools;
 mod ui;
 mod window;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::env;
 
 fn app() -> Result<()> {
@@ -16,7 +17,11 @@ fn app() -> Result<()> {
         return Ok(());
     }
     let exe = env::current_exe()?;
-    let root = exe.parent().context("Thiếu thư mục ứng dụng.")?.to_owned();
+    let root = portable::data_dir()?;
+    portable::finish_update(&exe);
+    if root.join("extension/manifest.json").is_file() {
+        tools::extension(&root)?;
+    }
     match arg.as_deref() {
         Some("--prepare-tools") => {
             tools::engine(
@@ -36,9 +41,6 @@ fn app() -> Result<()> {
         _ => {}
     }
     let initial = match arg.as_deref() {
-        Some("--update-failed") => {
-            ui::Launch::InvalidLink("Cập nhật thất bại. Đã giữ lại bản cũ.".into())
-        }
         Some("--after-update") => ui::Launch::Updated,
         Some("--uninstall") => ui::Launch::Uninstall,
         Some(value) => match model::youtube_url(value) {
@@ -48,8 +50,8 @@ fn app() -> Result<()> {
         None => ui::Launch::Download(None),
     };
     let icon = image::load_from_memory_with_format(
-        include_bytes!("../app/icon_Youtube.ico"),
-        image::ImageFormat::Ico,
+        include_bytes!("../extension/icon-128.png"),
+        image::ImageFormat::Png,
     )?
     .into_rgba8();
     window::run(root, initial, icon)

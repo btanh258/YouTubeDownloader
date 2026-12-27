@@ -90,7 +90,7 @@ mod integration {
             path.extension().and_then(|s| s.to_str()),
             Some(if audio { "mp3" } else { "mp4" })
         );
-        let check = tools::command(root.join("ffprobe.exe"))
+        let check = tools::command(root.join("Tools/ffprobe.exe"))
             .args([
                 "-v",
                 "error",
@@ -402,7 +402,7 @@ pub fn run(
             }
             cmd.arg("--").arg(&r.url);
         } else {
-            cmd.arg("--ffmpeg-location").arg(root);
+            cmd.arg("--ffmpeg-location").arg(root.join("Tools"));
         }
         execute(cmd, &r, &job, &notify, preview.then_some(info))?;
         if preview {

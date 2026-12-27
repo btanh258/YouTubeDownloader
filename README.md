@@ -1,10 +1,10 @@
-# YouTube Downloader 3.3.0 Portable
+# YouTube Downloader 3.4.0 Portable
 
 Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên Windows x64. Dán liên kết để xem thông tin video, chọn từng mục trong playlist và theo dõi tiến độ tải.
 
-**[Tải bản portable cho Windows x64 (.zip)](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.3.0/YouTubeDownloader-v3.3.0.zip)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.3.0)
+**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.4.0/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.4.0)
 
-Giải nén toàn bộ ZIP vào thư mục riêng có quyền ghi và mở **YouTubeDownloader.exe**. Giữ nguyên `_internal`, `extension` và `package-files.json` bên cạnh tệp chạy. Ứng dụng chỉ tạo lối tắt và đăng ký liên kết trình duyệt khi bạn chọn trong **Cài đặt**.
+Tải một tệp EXE và mở trực tiếp. Bạn có thể đặt EXE trên Desktop, trong Downloads hoặc trên USB. Ứng dụng chỉ tạo lối tắt và đăng ký liên kết trình duyệt khi bạn chọn trong **Cài đặt**.
 
 ## Xem trước giao diện
 
@@ -24,21 +24,32 @@ Giải nén toàn bộ ZIP vào thư mục riêng có quyền ghi và mở **You
 
 </details>
 
-## Chuyển từ 3.2.0 trở về trước
+## Dữ liệu nằm ở đâu?
 
-Trình cập nhật cũ chỉ tìm bộ cài EXE. Từ 3.3.0 dự án chỉ phát hành ZIP, nên cần tải thủ công một lần.
+Chọn **Cài đặt → Mở dữ liệu** để xem thư mục của tài khoản Windows hiện tại. Mặc định ứng dụng dùng `%LOCALAPPDATA%\YouTubeDownloader\Data`. Tệp EXE có thể di chuyển độc lập trên cùng máy. Khi mang EXE sang máy khác, ứng dụng dùng dữ liệu riêng trên máy đó.
 
-1. Đóng bản cũ. Giải nén ZIP vào một thư mục mới. Tránh giải nén đè vào thư mục do bộ cài cũ quản lý.
-2. Chạy bản portable, chọn **Cài đặt → Nhập từ bản cũ** và chọn thư mục chứa ứng dụng cũ mà bạn tin cậy. Đường dẫn mặc định của bản cài trước đây là `%LOCALAPPDATA%\YouTubeDownloader`.
-3. Ứng dụng sao chép các tệp còn thiếu gồm `config.json`, yt-dlp, Deno, FFmpeg và ffprobe. Các tệp hiện có được giữ nguyên. Video vẫn ở thư mục lưu cũ. Kiểm tra thư mục lưu và thử tải trước khi gỡ bản cài cũ trong Windows.
-4. Nếu đã gỡ bản cũ, bỏ qua bước nhập. Công cụ còn thiếu sẽ được tải khi cần. Bạn có thể chọn lại thư mục video cũ bằng **Duyệt…**.
+| Thành phần | Nơi lưu |
+| --- | --- |
+| Cấu hình và thư mục gần đây | `Data\config.json` |
+| yt-dlp, Deno, FFmpeg và ffprobe | `Data\Tools` |
+| Tiện ích Chrome và Edge | `Data\extension`, tạo khi người dùng cần |
+| Video và âm thanh | Thư mục bạn chọn trong ứng dụng |
 
-## Cập nhật và di chuyển
+Để lưu ở ổ khác, đặt biến môi trường người dùng `YTDL_DATA_HOME` thành một đường dẫn tuyệt đối có quyền ghi rồi mở lại ứng dụng. Ví dụ, với `D:\UngDung`, dữ liệu nằm trong `D:\UngDung\YouTubeDownloader\Data`. Nếu muốn giữ dữ liệu hiện có, đóng ứng dụng và sao chép thư mục Data sang vị trí mới trước khi mở lại.
 
-- Từ 3.3.0, chọn **Cài đặt → Cập nhật ứng dụng**. Khi có bản mới, bấm **Cập nhật**. Ứng dụng xác minh SHA-256 của ZIP, sao lưu các tệp sắp thay thế trong `.ytdl-update` và mở lại ở đúng thư mục hiện tại. Các tệp cấu hình, công cụ đã tải và video nằm ngoài danh sách thay thế.
-- Nếu thay tệp thất bại hoặc cửa sổ mới không xác nhận khởi động, trình cập nhật thử khôi phục bản trước. Khi mất điện hoặc khôi phục chưa xong, hãy giữ thư mục `.ytdl-update/old` để phục hồi. Có thể giải nén ZIP mới vào thư mục khác và nhập dữ liệu như hướng dẫn ở trên.
-- Để di chuyển bản portable, đóng ứng dụng rồi di chuyển cả thư mục. Tạo lại lối tắt Desktop và đăng ký lại `ytdl://` nếu đang dùng. Đường dẫn thư mục video được lưu dưới dạng đường dẫn tuyệt đối.
-- Chọn **Cài đặt → Gỡ ứng dụng** để dọn các tệp ứng dụng, cấu hình, công cụ, lối tắt và liên kết thuộc bản này. Các video đã tải được giữ lại.
+## Chuyển từ 3.3.0 hoặc cũ hơn
+
+Trình cập nhật 3.3.0 tìm ZIP, còn 3.2.0 tìm bộ cài. Tải EXE 3.4.0 thủ công một lần và đặt bên ngoài thư mục cũ. Nếu đã gỡ bản cũ, chỉ cần chạy EXE.
+
+- Để giữ cấu hình và công cụ, chọn **Cài đặt → Nhập từ bản cũ**, sau đó chọn thư mục chứa ứng dụng cũ mà bạn tin cậy. Chỉ các tệp còn thiếu được sao chép. Video vẫn được giữ nguyên tại thư mục lưu.
+- Kiểm tra lại thư mục video. Nếu dùng tiện ích trình duyệt, hãy nạp tiện ích từ đường dẫn mới rồi đăng ký lại `ytdl://`.
+
+## Cập nhật và gỡ ứng dụng
+
+- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE.
+- Trong lúc thay tệp, ứng dụng dùng thư mục tạm có đuôi `.ytdl-update` cạnh EXE. Bản cũ chỉ đóng khi bản mới vẽ được cửa sổ và xác nhận đúng phiên bản. Nếu khởi động thất bại, ứng dụng thử khôi phục EXE trước. Nếu mất điện trong lúc cập nhật, hãy giữ tệp `previous.exe` trong thư mục tạm để phục hồi.
+- Khi di chuyển EXE, có thể tạo lại lối tắt Desktop và đăng ký lại liên kết trình duyệt trong **Cài đặt**.
+- Để giữ cấu hình và công cụ, chỉ xóa EXE sau khi đóng ứng dụng. **Cài đặt → Gỡ ứng dụng** xóa cả tệp chạy, các tệp dữ liệu do ứng dụng quản lý, lối tắt và đăng ký trình duyệt trỏ tới bản này. Các bản EXE của cùng tài khoản dùng chung dữ liệu. Video đã tải được giữ lại.
 
 ## Sử dụng
 
@@ -62,17 +73,20 @@ Trình cập nhật cũ chỉ tìm bộ cài EXE. Từ 3.3.0 dự án chỉ phá
 
 ## Build và kiểm thử
 
-Cần Rust stable với MSVC x64, Visual Studio C++ Build Tools và Windows SDK. Cài Node.js để chạy kiểm thử extension.
+Ứng dụng Windows, trình cập nhật và quản lý tệp được viết bằng Rust. Ứng dụng sử dụng WinHTTP và các API của Windows. Tiện ích Chrome và Edge dùng JavaScript. Các công cụ media được tải riêng khi cần.
+
+Cần Rust stable với MSVC x64, Visual Studio C++ Build Tools và Windows SDK. Node.js chỉ dùng khi kiểm thử tiện ích trình duyệt.
 
 ```powershell
-cargo run --release --locked
+cargo build --release --locked
 cargo test --release --locked
+$env:YTDL_TEST_APP = (Resolve-Path 'target/release/YouTubeDownloader.exe').Path
+cargo test --release --locked single_exe_update -- --ignored
 node tests/extension-navigation.cjs
-.\build.ps1 -Test
 ```
 
-`build.ps1` tạo ZIP trong `Output`. Tham số `-Test` chạy kiểm thử Rust, tiện ích trình duyệt và hai tình huống cập nhật trên bản giải nén tạm. Kiểm thử mở rồi đóng cửa sổ mẫu, kiểm tra cả trường hợp thành công và trường hợp phải khôi phục do tệp bị khóa.
+Bản phát hành là `target/release/YouTubeDownloader.exe`. Kiểm thử cập nhật chạy trong thư mục tạm, kiểm tra cả trường hợp mở bản mới thành công và khôi phục khi phiên bản không khớp.
 
-Kiểm thử media có thể chạy riêng bằng cách đặt `YTDL_TEST_TOOLS` tới thư mục thử nghiệm có quyền ghi và `YTDL_TEST_URL` tới URL video thử rồi chạy `cargo test --release --locked media_pipeline -- --ignored`. Công cụ còn thiếu sẽ được tải vào thư mục thử nghiệm. Bài kiểm thử tạo MP4 và MP3 trong thư mục tạm và đọc các luồng âm thanh/hình ảnh bằng ffprobe.
+Kiểm thử media có thể chạy riêng bằng cách đặt `YTDL_TEST_TOOLS` tới thư mục dữ liệu thử nghiệm có quyền ghi và `YTDL_TEST_URL` tới URL video thử rồi chạy `cargo test --release --locked media_pipeline -- --ignored`. Công cụ còn thiếu sẽ được tải vào thư mục thử nghiệm. Bài kiểm thử tạo MP4 và MP3 trong thư mục tạm và đọc các luồng âm thanh/hình ảnh bằng ffprobe.
 
 Để kiểm tra lựa chọn và tiến độ theo từng mục, đặt `YTDL_TEST_PLAYLIST` tới playlist công khai có ít nhất bốn video. Mục 2 và 4 cần có cả hình lẫn âm thanh. Chạy `cargo test --release --locked playlist_pipeline -- --ignored`.
