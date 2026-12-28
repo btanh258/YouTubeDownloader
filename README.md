@@ -1,8 +1,8 @@
-# YouTube Downloader 3.5.2 Portable
+# YouTube Downloader 3.5.3 Portable
 
 Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên Windows x64. Dán liên kết để xem thông tin video, chọn từng mục trong playlist và theo dõi tiến độ tải.
 
-**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.2/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.5.2)
+**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.3/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.5.3)
 
 Tải một tệp EXE và mở trực tiếp. Bạn có thể đặt EXE trên Desktop, trong Downloads hoặc trên USB. Ứng dụng chỉ tạo lối tắt và đăng ký liên kết trình duyệt khi bạn chọn trong **Cài đặt**.
 
@@ -53,7 +53,9 @@ Tải tệp EXE mới thủ công một lần, đặt bên ngoài thư mục cũ
 
 ## Cập nhật và gỡ ứng dụng
 
-- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE. Khi cập nhật lên 3.5.2, ứng dụng tiếp tục dùng cấu hình và công cụ trong cùng thư mục dữ liệu.
+- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE. Nếu GitHub giới hạn số lượt gọi API, ứng dụng kiểm tra trang phát hành chính thức và đối chiếu mã SHA-256 trước khi cài. yt-dlp và Deno cũng có đường dự phòng này.
+- Bản 3.5.3 chặn hai lượt cập nhật cùng lúc. Khi EXE và thư mục dữ liệu ở cùng ổ đĩa, ứng dụng tải và lưu bản dự phòng trong thư mục dữ liệu. Nếu khác ổ, ứng dụng dùng thư mục tạm cạnh EXE để thay tệp trên cùng ổ. Khi bản mới mở thành công, ứng dụng dọn tệp tạm. Nếu bản mới không khởi động hoặc báo sai phiên bản, ứng dụng khôi phục bản cũ.
+- Nếu bản cũ báo lỗi 183 hoặc 403, hãy đóng ứng dụng rồi tải EXE ở đầu trang và thay vào đúng vị trí cũ. Bản 3.5.3 tự dọn thư mục `.ytdl-update` cũ khi trống hoặc đã có xác nhận hoàn tất. Nếu bị mất điện khi cập nhật, giữ lại `previous.exe` chưa được xác nhận để phục hồi.
 - Trong lúc thay tệp, ứng dụng dùng thư mục tạm có đuôi `.ytdl-update` cạnh EXE. Bản cũ chỉ đóng khi bản mới vẽ được cửa sổ và xác nhận đúng phiên bản. Nếu khởi động thất bại, ứng dụng thử khôi phục EXE trước. Nếu mất điện trong lúc cập nhật, hãy giữ tệp `previous.exe` trong thư mục tạm để phục hồi.
 - Khi di chuyển EXE, có thể tạo lại lối tắt Desktop và đăng ký lại liên kết trình duyệt trong **Cài đặt**.
 - Để giữ cấu hình và công cụ, chỉ xóa EXE sau khi đóng ứng dụng. **Cài đặt → Gỡ ứng dụng** xóa cả tệp chạy, các tệp dữ liệu do ứng dụng quản lý, lối tắt và đăng ký trình duyệt trỏ tới bản này. Các bản EXE của cùng tài khoản dùng chung dữ liệu. Video đã tải được giữ lại.

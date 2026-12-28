@@ -1281,7 +1281,13 @@ impl App {
                         note: &|s| download::send_note(&n, s),
                     };
                     let kind = update.kind;
-                    let installed = update.install(&p, &job)?;
+                    let installed = update.install(&p, &job).map_err(|e|{
+                        if e.is::<tools::Cancelled>() || matches!(kind,tools::UpdateKind::Ffmpeg){return e;}
+                        if e.downcast_ref::<std::io::Error>().is_some() && e.chain().count()==1{
+                            return anyhow::anyhow!("Không thể tải hoặc ghi bản cập nhật. Kiểm tra mạng và quyền ghi thư mục EXE.");
+                        }
+                        anyhow::anyhow!("{e}")
+                    })?;
                     match (kind, installed) {
                         (tools::UpdateKind::App, _) => n(Event::Updated),
                         (tools::UpdateKind::Ffmpeg, true) => {

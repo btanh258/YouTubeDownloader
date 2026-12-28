@@ -20,7 +20,7 @@ fn app() -> Result<()> {
     }
     let exe = env::current_exe()?;
     let root = portable::data_dir()?;
-    portable::finish_update(&exe);
+    portable::finish_update(&exe, &root);
     match arg.as_deref() {
         Some("--export-extension") => {
             tools::extension(&root)?;

@@ -86,6 +86,10 @@ pub fn download(
             &mut len,
             null_mut(),
         ))?;
+        ensure!(
+            !matches!(status, 403 | 429),
+            "Máy chủ từ chối hoặc giới hạn lượt tải. Hãy thử lại sau (HTTP {status})."
+        );
         ensure!(status == 200, "Máy chủ trả về HTTP {status}.");
         let mut buf = vec![0u8; 64 * 1024];
         let mut total = 0u64;

@@ -251,7 +251,7 @@ pub(super) const TOPICS: &[Topic] = &[
             ),
             Question(
                 "Không cập nhật được ứng dụng",
-                "Kiểm tra quyền ghi vào thư mục chứa EXE. Nếu vừa có bản mới trên GitHub, đợi vài phút rồi kiểm tra lại. Nếu mất điện khi cập nhật, giữ lại tệp *previous.exe* trong thư mục có đuôi *.ytdl-update* để phục hồi.",
+                "Kiểm tra mạng và quyền ghi vào thư mục chứa EXE. Nếu OneDrive đang đồng bộ, chờ đồng bộ xong rồi thử lại. Nếu cập nhật bị gián đoạn và EXE bị mất, hãy tải lại EXE từ *GitHub Releases* vào đúng thư mục cũ. Giữ lại *previous.exe* nếu cần phục hồi.",
             ),
         ],
     },

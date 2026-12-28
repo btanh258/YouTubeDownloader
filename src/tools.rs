@@ -1,3 +1,4 @@
+mod github;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -88,6 +89,13 @@ fn release(job: &Transfer<'_>, repo: &str) -> Result<Release> {
         "https://api.github.com/repos/{repo}/releases/latest"
     ))?)?)
 }
+pub(crate) fn download_temp(dir: &Path) -> io::Result<tempfile::NamedTempFile> {
+    tempfile::Builder::new()
+        .prefix(".ytdl-")
+        .rand_bytes(12)
+        .suffix(".part")
+        .tempfile_in(dir)
+}
 fn fetch(
     job: &Transfer<'_>,
     label: &str,
@@ -99,7 +107,7 @@ fn fetch(
         hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
         "Thiếu mã xác minh SHA-256."
     );
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    let mut tmp = download_temp(dir)?;
     (job.note)(&format!("Đang tải {label}…"));
     crate::http::download(job, url, tmp.as_file_mut(), Some(label))?;
     std::io::Seek::rewind(tmp.as_file_mut())?;
@@ -171,7 +179,7 @@ pub fn downloader(root: &Path, job: &Transfer<'_>) -> Result<PathBuf> {
         asset(
             job,
             "yt-dlp",
-            &release(job, "yt-dlp/yt-dlp")?,
+            &github::latest(job, "yt-dlp/yt-dlp", "yt-dlp.exe")?,
             "yt-dlp.exe",
             &dir,
         )?
@@ -190,7 +198,7 @@ pub fn deno(root: &Path, job: &Transfer<'_>) -> Result<PathBuf> {
         let zip = asset(
             job,
             "Deno",
-            &release(job, "denoland/deno")?,
+            &github::latest(job, "denoland/deno", "deno-x86_64-pc-windows-msvc.zip")?,
             "deno-x86_64-pc-windows-msvc.zip",
             &dir,
         )?;
@@ -321,7 +329,7 @@ fn ffmpeg_needs_update(root: &Path, latest: [u64; 3]) -> Result<bool> {
 pub fn check_update(root: &Path, kind: UpdateKind, job: &Transfer<'_>) -> Result<Option<Update>> {
     let update = match kind {
         UpdateKind::App => {
-            let r = release(job, REPO)?;
+            let r = github::latest(job, REPO, crate::portable::EXE)?;
             if version(&r.tag_name)? <= version(env!("CARGO_PKG_VERSION"))? {
                 return Ok(None);
             }
@@ -398,7 +406,7 @@ pub fn ffmpeg(root: &Path, job: &Transfer<'_>) -> Result<()> {
 impl Update {
     pub fn install(self, root: &Path, job: &Transfer<'_>) -> Result<bool> {
         match self.kind {
-            UpdateKind::App => self.install_app(job).map(|()| true),
+            UpdateKind::App => self.install_app(root, job).map(|()| true),
             UpdateKind::Ffmpeg => self.install_ffmpeg(&root.join("Tools"), job),
         }
     }
@@ -445,12 +453,12 @@ impl Update {
         Ok(true)
     }
 
-    fn install_app(self, job: &Transfer<'_>) -> Result<()> {
+    fn install_app(self, root: &Path, job: &Transfer<'_>) -> Result<()> {
         ensure!(
             version(&self.version)? > version(env!("CARGO_PKG_VERSION"))?,
             "Phiên bản không mới hơn."
         );
-        let stage = crate::portable::Stage::new(std::env::current_exe()?)?;
+        let stage = crate::portable::Stage::new(std::env::current_exe()?, root)?;
         let next = fetch_asset(job, "phiên bản mới", &self.package, &stage.path)?;
         (job.note)("Đang mở phiên bản mới…");
         stage.install(next, &self.version, job).map(|_| ())

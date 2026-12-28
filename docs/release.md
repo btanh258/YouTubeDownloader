@@ -1,14 +1,12 @@
-## YouTube Downloader 3.5.2 · Windows x64
+## YouTube Downloader 3.5.3 · Windows x64
 
-[Tải YouTubeDownloader.exe](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.2/YouTubeDownloader.exe) hoặc chọn **Cài đặt → Cập nhật ứng dụng** từ bản 3.4.0 trở lên.
+[Tải YouTubeDownloader.exe](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.3/YouTubeDownloader.exe) hoặc chọn **Cài đặt → Cập nhật ứng dụng**.
 
-### Hướng dẫn ngay trong ứng dụng
+### Sửa lỗi cập nhật trên Windows và OneDrive
 
-- Chọn **Hướng dẫn** cạnh **Cài đặt** hoặc nhấn **F1**. Bạn có thể đọc hướng dẫn khi đang tải và quay lại bằng **Esc**.
-- Xem từng bước từ lúc mở EXE đến khi lưu MP4, MP3 hoặc chọn video trong playlist và Mix. Có hướng dẫn cài tiện ích Chrome và Edge, đổi thư mục lưu, cập nhật, gỡ ứng dụng và xử lý sự cố.
-- Nhấn **Ctrl + F**, nhập từ khóa có dấu hoặc không dấu như `menu chuot phai` rồi nhấn **Enter** để mở kết quả đầu tiên.
-- Xem ảnh minh họa ngay cả khi ngoại tuyến. Ứng dụng chỉ nạp ảnh khi bạn mở xem.
+- Tự dọn thư mục cập nhật trống, kể cả khi thư mục có thuộc tính chỉ đọc. Khi cùng ổ đĩa, bản dự phòng nằm trong thư mục dữ liệu để tránh đồng bộ tệp tạm cạnh EXE.
+- Chỉ cho phép một tiến trình cập nhật mỗi lần. Nếu bản mới không mở được hoặc báo sai phiên bản, ứng dụng khôi phục EXE cũ. Sau khi khởi động thành công, ứng dụng dọn bản dự phòng và tệp tạm.
+- Khi API GitHub bị giới hạn, ứng dụng kiểm tra trang phát hành chính thức của YouTube Downloader, yt-dlp hoặc Deno. Tệp tải về vẫn phải khớp SHA-256.
+- Thông báo lỗi tiếng Việt có hướng xử lý.
 
-Bản portable vẫn chỉ gồm một tệp EXE và tiếp tục dùng cấu hình cùng công cụ đã tải.
-
-[Xem giao diện hướng dẫn](https://github.com/btanh258/YouTubeDownloader/blob/v3.5.2/docs/screenshots/guide.png)
+**Nếu bản cũ vẫn báo lỗi 183 hoặc HTTP 403**, hãy đóng ứng dụng, tải EXE ở trên và thay đúng tệp cũ. Cấu hình, công cụ và video đã tải được giữ nguyên. Nếu gặp tệp `previous.exe` sau khi cập nhật bị gián đoạn, hãy giữ bản sao này đến khi xác nhận EXE mới chạy tốt.
