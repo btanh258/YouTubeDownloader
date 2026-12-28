@@ -1,8 +1,8 @@
-# YouTube Downloader 3.5.1 Portable
+# YouTube Downloader 3.5.2 Portable
 
 Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên Windows x64. Dán liên kết để xem thông tin video, chọn từng mục trong playlist và theo dõi tiến độ tải.
 
-**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.1/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.5.1)
+**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.2/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.5.2)
 
 Tải một tệp EXE và mở trực tiếp. Bạn có thể đặt EXE trên Desktop, trong Downloads hoặc trên USB. Ứng dụng chỉ tạo lối tắt và đăng ký liên kết trình duyệt khi bạn chọn trong **Cài đặt**.
 
@@ -24,6 +24,16 @@ Tải một tệp EXE và mở trực tiếp. Bạn có thể đặt EXE trên D
 
 </details>
 
+## Hướng dẫn trong ứng dụng
+
+Chọn **Hướng dẫn** cạnh **Cài đặt** hoặc nhấn **F1**, kể cả khi đang tải. Bảy chủ đề giải thích cách chạy tệp EXE, tải MP4 và MP3, chọn video trong playlist và Mix, cài tiện ích cho Chrome và Edge, chọn thư mục lưu, cập nhật hoặc gỡ ứng dụng và xử lý sự cố.
+
+- Nhấn **Ctrl + F** để tìm, có thể gõ không dấu như `menu chuot phai`. Nhấn **Enter** để mở kết quả đầu tiên.
+- Chọn **Xem ảnh** để xem minh họa rồi bấm **Phóng to** nếu cần. Nội dung và ảnh có sẵn trong EXE, dùng được khi ngoại tuyến.
+- Nhấn **Esc** để đóng ảnh, xóa từ khóa hoặc quay lại màn hình trước đó. Mở hướng dẫn không làm gián đoạn lượt tải.
+
+[![Hướng dẫn tải video đầu tiên](docs/screenshots/guide.png)](docs/screenshots/guide.png)
+
 ## Dữ liệu nằm ở đâu?
 
 Chọn **Cài đặt → Mở dữ liệu** để xem thư mục của tài khoản Windows hiện tại. Mặc định ứng dụng dùng `%LOCALAPPDATA%\YouTubeDownloader\Data`. Tệp EXE có thể di chuyển độc lập trên cùng máy. Khi mang EXE sang máy khác, ứng dụng dùng dữ liệu riêng trên máy đó.
@@ -43,7 +53,7 @@ Tải tệp EXE mới thủ công một lần, đặt bên ngoài thư mục cũ
 
 ## Cập nhật và gỡ ứng dụng
 
-- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE. Khi cập nhật lên 3.5.1, ứng dụng tiếp tục dùng cấu hình và công cụ trong cùng thư mục dữ liệu.
+- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE. Khi cập nhật lên 3.5.2, ứng dụng tiếp tục dùng cấu hình và công cụ trong cùng thư mục dữ liệu.
 - Trong lúc thay tệp, ứng dụng dùng thư mục tạm có đuôi `.ytdl-update` cạnh EXE. Bản cũ chỉ đóng khi bản mới vẽ được cửa sổ và xác nhận đúng phiên bản. Nếu khởi động thất bại, ứng dụng thử khôi phục EXE trước. Nếu mất điện trong lúc cập nhật, hãy giữ tệp `previous.exe` trong thư mục tạm để phục hồi.
 - Khi di chuyển EXE, có thể tạo lại lối tắt Desktop và đăng ký lại liên kết trình duyệt trong **Cài đặt**.
 - Để giữ cấu hình và công cụ, chỉ xóa EXE sau khi đóng ứng dụng. **Cài đặt → Gỡ ứng dụng** xóa cả tệp chạy, các tệp dữ liệu do ứng dụng quản lý, lối tắt và đăng ký trình duyệt trỏ tới bản này. Các bản EXE của cùng tài khoản dùng chung dữ liệu. Video đã tải được giữ lại.

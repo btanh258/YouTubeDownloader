@@ -91,16 +91,18 @@ impl App {
                     self.window.set_minimized(true);
                 }
                 ui.add_space(if compact { 6. } else { 14. });
-                let settings = self.page == Page::Settings;
-                let label = if settings {
-                    "Quay lại"
+                let guide = self.guide.is_some();
+                let back = guide || self.page == Page::Settings;
+                ui.spacing_mut().item_spacing.x = 6.;
+                let (label, icon) = if back {
+                    ("Quay lại", Icon::Back)
                 } else {
-                    "Cài đặt"
+                    ("Cài đặt", Icon::Settings)
                 };
-                ui.spacing_mut().item_spacing.x = 7.;
-                let icon = if settings { Icon::Back } else { Icon::Settings };
-                let nav =
-                    ui.add_enabled(!self.busy, button(label, icon, Kind::Quiet, vec2(0., 34.)));
+                let nav = ui.add_enabled(
+                    guide || !self.busy,
+                    button(label, icon, Kind::Quiet, vec2(0., 34.)),
+                );
                 let x = nav.rect.right() + if compact { 3. } else { 7. };
                 ui.painter().vline(
                     x,
@@ -108,13 +110,30 @@ impl App {
                     ui.visuals().noninteractive().bg_stroke,
                 );
                 if nav.clicked() {
-                    self.page = if settings {
-                        Page::Download
+                    if guide {
+                        self.guide = None;
+                    } else if back {
+                        self.page = Page::Download;
                     } else {
-                        Page::Settings
-                    };
+                        self.page = Page::Settings;
+                    }
                 }
-                let end = pos2(nav.rect.left() - 4., nav.rect.bottom() + 12.);
+                let mut left = nav.rect.left();
+                if !back {
+                    let help = ui
+                        .add(button(
+                            if compact { "" } else { "Hướng dẫn" },
+                            Icon::Book,
+                            Kind::Guide(true),
+                            vec2(0., 34.),
+                        ))
+                        .on_hover_text("Hướng dẫn (F1)");
+                    if help.clicked() {
+                        self.guide = Some(Default::default());
+                    }
+                    left = help.rect.left();
+                }
+                let end = pos2(left - 4., nav.rect.bottom() + 12.);
                 let bounds = (end, ui.ctx().pixels_per_point());
                 if self.caption != Some(bounds) {
                     window::caption_bounds(&self.window, end, bounds.1);

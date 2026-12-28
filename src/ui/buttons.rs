@@ -3,6 +3,15 @@ use egui::*;
 
 #[derive(Clone, Copy)]
 pub(super) enum Icon {
+    Book,
+    Search,
+    Start,
+    List,
+    Browser,
+    Help,
+    Info,
+    Photo,
+    Next,
     Settings,
     Back,
     Paste,
@@ -17,7 +26,7 @@ pub(super) enum Icon {
 }
 
 impl Icon {
-    fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
+    pub(super) fn paint(self, painter: &Painter, rect: Rect, color: Color32) {
         let scale = rect.width() / 20.;
         let at = |x, y| rect.min + vec2(x, y) * scale;
         let pen = Stroke::new(1.55 * scale, color);
@@ -36,6 +45,71 @@ impl Icon {
             );
         };
         match self {
+            Self::Book => {
+                path(&[
+                    (10., 5.),
+                    (6., 3.5),
+                    (1.5, 4.),
+                    (1.5, 16.),
+                    (6., 15.5),
+                    (10., 17.),
+                    (14., 15.5),
+                    (18.5, 16.),
+                    (18.5, 4.),
+                    (14., 3.5),
+                    (10., 5.),
+                    (10., 17.),
+                ]);
+            }
+            Self::Search => {
+                painter.circle_stroke(at(8.5, 8.5), 6. * scale, pen);
+                path(&[(13., 13.), (18., 18.)]);
+            }
+            Self::Start => {
+                painter.circle_stroke(at(10., 10.), 8. * scale, pen);
+                path(&[(8., 6.5), (13., 10.), (8., 13.5), (8., 6.5)]);
+            }
+            Self::List => {
+                path(&[(2., 5.), (17., 5.)]);
+                path(&[(2., 10.), (10., 10.)]);
+                path(&[(2., 15.), (10., 15.)]);
+                path(&[(13., 9.), (18., 12.5), (13., 16.), (13., 9.)]);
+            }
+            Self::Browser => {
+                outline(1.5, 3., 17., 14.);
+                path(&[(2., 8.), (18., 8.)]);
+                for x in [4.5, 7.5] {
+                    painter.circle_filled(at(x, 5.5), 0.8 * scale, color);
+                }
+            }
+            Self::Help | Self::Info => {
+                painter.circle_stroke(at(10., 10.), 8. * scale, pen);
+                if matches!(self, Self::Info) {
+                    painter.circle_filled(at(10., 6.), scale, color);
+                    path(&[(10., 9.), (10., 14.)]);
+                } else {
+                    path(&[
+                        (7.6, 7.),
+                        (8., 6.),
+                        (9.2, 5.4),
+                        (11., 5.4),
+                        (12.4, 6.5),
+                        (12.4, 8.2),
+                        (10., 10.5),
+                        (10., 11.5),
+                    ]);
+                    painter.circle_filled(at(10., 14.3), scale, color);
+                }
+            }
+            Self::Photo => {
+                outline(2., 3., 16., 14.);
+                painter.circle_stroke(at(6., 7.), 1.3 * scale, pen);
+                path(&[(2., 14.), (8., 10.), (12., 14.), (15., 11.), (18., 14.)]);
+            }
+            Self::Next => {
+                path(&[(2., 10.), (18., 10.)]);
+                path(&[(12., 4.), (18., 10.), (12., 16.)]);
+            }
             Self::Settings => {
                 for (y, x) in [(6., 7.), (14., 13.)] {
                     path(&[(2., y), (x - 2., y)]);
@@ -136,6 +210,8 @@ pub(super) enum Kind {
     Normal,
     Field,
     Quiet,
+    Guide(bool),
+    Link,
     Primary,
     Format(bool),
 }
@@ -143,18 +219,23 @@ pub(super) enum Kind {
 pub(super) fn button(label: &str, icon: Icon, kind: Kind, size: Vec2) -> impl Widget + '_ {
     move |ui: &mut Ui| {
         let primary = matches!(kind, Kind::Primary);
-        let selected = matches!(kind, Kind::Format(true));
+        let selected = matches!(kind, Kind::Format(true) | Kind::Guide(true));
         let ink = if primary {
             Color32::WHITE
-        } else if selected {
+        } else if selected || matches!(kind, Kind::Link) {
             ui.visuals().hyperlink_color
         } else {
             ui.visuals().text_color()
         };
         let id = Id::new("button-icon");
-        let text = bold(label, if primary { 17. } else { 14. }).color(ink);
+        let text = if matches!(kind, Kind::Guide(false)) {
+            RichText::new(label).size(14.)
+        } else {
+            bold(label, if primary { 17. } else { 14. })
+        }
+        .color(ink);
         let symbol = Atom::custom(id, Vec2::splat(if primary { 20. } else { 17. }));
-        let mut btn = if matches!(kind, Kind::Field) {
+        let mut btn = if matches!(kind, Kind::Field | Kind::Guide(_)) {
             Button::new((symbol, text, Atom::grow()))
         } else if size.x > 0. {
             Button::new((Atom::grow(), symbol, text, Atom::grow()))
@@ -163,13 +244,17 @@ pub(super) fn button(label: &str, icon: Icon, kind: Kind, size: Vec2) -> impl Wi
         }
         .min_size(size)
         .corner_radius(8);
-        if selected {
+        if matches!(kind, Kind::Guide(true)) {
+            btn = btn
+                .fill(ui.visuals().selection.bg_fill)
+                .stroke(Stroke::NONE);
+        } else if selected {
             btn = btn
                 .fill(ui.visuals().selection.bg_fill)
                 .stroke(Stroke::new(1.3_f32, ink));
         } else if primary {
             btn = btn.fill(theme::action(ui)).stroke(Stroke::NONE);
-        } else if matches!(kind, Kind::Quiet) {
+        } else if matches!(kind, Kind::Quiet | Kind::Guide(false) | Kind::Link) {
             btn = btn.frame_when_inactive(false);
         }
         let out = btn.atom_ui(ui);

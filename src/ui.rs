@@ -22,6 +22,7 @@ use std::{
 
 mod buttons;
 mod cache;
+mod guide;
 use buttons::{Icon, Kind, button};
 mod theme;
 mod titlebar;
@@ -249,6 +250,7 @@ pub struct App {
     notify: Notify,
     wake_pending: Arc<AtomicBool>,
     page: Page,
+    guide: Option<guide::Guide>,
     status: String,
     title: String,
     error: bool,
@@ -344,6 +346,7 @@ impl App {
             notify,
             wake_pending,
             page: Page::Download,
+            guide: None,
             status,
             title: String::new(),
             error: invalid,
@@ -396,6 +399,7 @@ impl App {
         }
     }
     fn open_request(&mut self, req: Incoming) {
+        self.guide = None;
         self.page = Page::Download;
         self.playlist = req.preview();
         self.url = req.url;
@@ -1415,6 +1419,16 @@ impl App {
                 self.confirmation = Some(Confirmation::StopAndClose);
             }
         }
+        if self.confirmation.is_none() {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F1)) {
+                self.guide.get_or_insert_default();
+            }
+            if let Some(guide) = &mut self.guide
+                && guide.close_requested(ctx)
+            {
+                self.guide = None;
+            }
+        }
         CentralPanel::default()
             .frame(
                 Frame::new()
@@ -1433,6 +1447,14 @@ impl App {
                 ui.add_space(5.);
                 ui.separator();
                 ui.add_space(9.);
+                if let Some(guide) = &mut self.guide {
+                    let status = self.busy.then_some(self.status.as_str());
+                    if guide.show(ui, status, self.confirmation.is_none()) {
+                        self.guide = None;
+                        self.page = Page::Download;
+                    }
+                    return;
+                }
                 let bottom = ui.available_rect_before_wrap().bottom();
                 let footer = TopBottomPanel::bottom("download-activity")
                     .show_separator_line(self.busy || self.page == Page::Settings)

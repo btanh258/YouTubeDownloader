@@ -1,14 +1,14 @@
-## YouTube Downloader 3.5.1 · Windows x64
+## YouTube Downloader 3.5.2 · Windows x64
 
-[Tải YouTubeDownloader.exe](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.1/YouTubeDownloader.exe) hoặc chọn **Cài đặt → Cập nhật ứng dụng** trong bản 3.4.x hoặc 3.5.0.
+[Tải YouTubeDownloader.exe](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.2/YouTubeDownloader.exe) hoặc chọn **Cài đặt → Cập nhật ứng dụng** từ bản 3.4.0 trở lên.
 
-**Nếu đang dùng tiện ích**, sau khi cập nhật ứng dụng, mở `edge://extensions` hoặc `chrome://extensions`. Chọn **Reload** cho YouTube Downloader rồi tải lại các thẻ YouTube đang mở một lần.
+### Hướng dẫn ngay trong ứng dụng
 
-### Thay đổi
+- Chọn **Hướng dẫn** cạnh **Cài đặt** hoặc nhấn **F1**. Bạn có thể đọc hướng dẫn khi đang tải và quay lại bằng **Esc**.
+- Xem từng bước từ lúc mở EXE đến khi lưu MP4, MP3 hoặc chọn video trong playlist và Mix. Có hướng dẫn cài tiện ích Chrome và Edge, đổi thư mục lưu, cập nhật, gỡ ứng dụng và xử lý sự cố.
+- Nhấn **Ctrl + F**, nhập từ khóa có dấu hoặc không dấu như `menu chuot phai` rồi nhấn **Enter** để mở kết quả đầu tiên.
+- Xem ảnh minh họa ngay cả khi ngoại tuyến. Ứng dụng chỉ nạp ảnh khi bạn mở xem.
 
-- Tiện ích mặc định gửi MP4. Chọn MP3 chỉ áp dụng cho một lần gửi. Chất lượng MP4 và tùy chọn tải ngay vẫn được ghi nhớ.
-- Sửa lỗi không mở được YouTube Mix khi thiếu mã video. Xem trước tối đa 50 mục và chọn video cần tải. Ứng dụng dùng mã video đã chọn ngay cả khi Mix đổi thứ tự.
-- Menu chuột phải hỗ trợ liên kết YouTube và vùng trống trên trang video, Shorts hoặc playlist. Nếu thiếu mục tải, hãy mở biểu tượng tiện ích để tạo lại menu.
-- Nút tải trên ảnh video chuyển xuống góc dưới khi thanh chủ đề che góc trên. Nếu không đủ chỗ, nút sẽ ẩn.
+Bản portable vẫn chỉ gồm một tệp EXE và tiếp tục dùng cấu hình cùng công cụ đã tải.
 
-[Xem giao diện và hướng dẫn sử dụng](https://github.com/btanh258/YouTubeDownloader/tree/v3.5.1#tiện-ích-chrome-và-edge)
+[Xem giao diện hướng dẫn](https://github.com/btanh258/YouTubeDownloader/blob/v3.5.2/docs/screenshots/guide.png)

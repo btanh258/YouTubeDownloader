@@ -3482,7 +3482,7 @@ dependencies = [
 
 [[package]]
 name = "youtube-downloader"
-version = "3.5.1"
+version = "3.5.2"
 dependencies = [
  "anyhow",
  "arboard",
