@@ -1,7 +1,9 @@
 "use strict";
 (async () => {
+    chrome.runtime.sendMessage({ type: "ensure-menus" }).catch(() => {});
     const el = id => document.getElementById(id);
     const opts = await YTDL.settings();
+    let format = "mp4";
     const params = new URLSearchParams(location.search);
     let item = null;
     if (params.has("link")) {
@@ -43,9 +45,9 @@
     function render() {
         pressed("single", !playlist);
         pressed("list", playlist);
-        pressed("mp4", opts.format === "mp4");
-        pressed("mp3", opts.format === "mp3");
-        el("quality").hidden = opts.format === "mp3";
+        pressed("mp4", format === "mp4");
+        pressed("mp3", format === "mp3");
+        el("quality").hidden = format === "mp3";
         el("height").value = opts.height;
         el("quick").checked = opts.quick;
         el("send").querySelector("span").textContent = playlist ? "Xem playlist" :
@@ -62,12 +64,18 @@
         if (show) el("prefs").scrollIntoView({block:"nearest"});
     }
     function send(media) {
-        if (!YTDL.launch(media, opts, playlist)) return;
+        if (!YTDL.launch(media, { ...opts, format }, playlist)) return;
+        if (media) {
+            format = "mp4";
+            render();
+        }
         el("status").textContent = "Đang mở ứng dụng. " + YTDL.help;
         el("status").hidden = false;
         el("status").scrollIntoView({block:"nearest"});
     }
-    for (const format of ["mp4","mp3"]) el(format).onclick = () => save("format",format);
+    for (const choice of ["mp4","mp3"]) {
+        el(choice).onclick = () => { format = choice; render(); };
+    }
     el("single").onclick = () => { playlist = false; render(); };
     el("list").onclick = () => { playlist = true; render(); };
     el("height").onchange = e => save("height",e.target.value);

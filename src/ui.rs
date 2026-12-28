@@ -164,16 +164,19 @@ impl PlaylistView {
             saved: BTreeSet::new(),
             active: None,
         };
-        view.select_all();
+        if !view.info.mix {
+            view.select_all();
+        }
         view
     }
 
     fn append(&mut self, batch: PlaylistInfo) {
         let offset = self.info.entries.len();
         for (pos, row) in batch.entries.iter().enumerate() {
-            if row
-                .as_ref()
-                .is_some_and(|entry| entry.unavailable().is_none())
+            if !self.info.mix
+                && row
+                    .as_ref()
+                    .is_some_and(|entry| entry.unavailable().is_none())
             {
                 self.selected.insert(offset + pos + 1);
             }
@@ -446,6 +449,8 @@ impl App {
             }
         };
         let playlist = self.playlist || is_playlist_link(&url);
+        let mix = playlist && crate::model::mix_url(&url).is_some();
+        let preview = preview || (mix && !matches!(self.preview, Some(PreviewView::Playlist(_))));
         if preview {
             let key = (url.clone(), playlist);
             let refresh = matches!(self.preview, Some(PreviewView::Playlist(_)));
@@ -813,6 +818,8 @@ impl App {
             } else {
                 format!("Tải {count} video đã chọn")
             }
+        } else if self.playlist && crate::model::mix_url(&self.url).is_some() {
+            "Xem Mix và chọn video".into()
         } else if self.playlist {
             "Tải playlist".into()
         } else if self.audio {
@@ -1467,6 +1474,24 @@ impl App {
 mod tests {
     use super::*;
     use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn mix_selection_is_explicit_across_batches() {
+        let batch = |mix| PlaylistInfo {
+            mix,
+            entries: vec![Some(
+                serde_json::from_str(r#"{"id":"jNQXAC9IVRw"}"#).unwrap(),
+            )],
+            ..Default::default()
+        };
+        let mut view = PlaylistView::new(Arc::new(batch(true)));
+        view.append(batch(true));
+        assert!(view.items().is_empty());
+        view.selected.insert(2);
+        assert_eq!(view.items()[0].index, 2);
+        let regular = PlaylistView::new(Arc::new(batch(false)));
+        assert_eq!(regular.items()[0].index, 1);
+    }
 
     #[test]
     fn one_wakeup_per_burst_preserves_every_event() {

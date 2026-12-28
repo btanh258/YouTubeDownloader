@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Tag cua release can gan file (vd v3.5.0)'
+        description: 'Tag cua release can gan file (vd v3.5.1)'
         required: true
-        default: 'v3.5.0'
+        default: 'v3.5.1'
 
 permissions:
   contents: write

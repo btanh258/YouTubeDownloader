@@ -85,6 +85,85 @@ mod integration {
         Ok(events)
     }
 
+    #[test]
+    #[ignore = "requires a public YouTube Mix and an existing yt-dlp"]
+    fn mix_preview() -> Result<()> {
+        let root = PathBuf::from(std::env::var("YTDL_TEST_TOOLS")?);
+        let dir = tempfile::tempdir()?;
+        let incoming = crate::browser::parse(&root, "ytdl://send/?list=RDCpnlt4psFbg&format=mp4")?;
+        assert!(incoming.preview() && !incoming.quick);
+        let request = Request {
+            url: incoming.url,
+            playlist: true,
+            audio: false,
+            items: vec![],
+            folder: dir.path().into(),
+            height: None,
+        };
+        let events = collect(&root, request, true)?;
+        let mut rows = 0;
+        for event in events {
+            match event {
+                Event::Preview(Preview::Playlist(batch), _) => {
+                    if rows == 0 {
+                        assert!(batch.mix);
+                    }
+                    rows += batch.entries.len();
+                }
+                Event::Preview(Preview::Video(_), _) | Event::Item(_) | Event::File(_) => {
+                    panic!("unexpected fallback to single video or download")
+                }
+                _ => {}
+            }
+        }
+        println!("Mix preview: {rows} rows");
+        assert!((1..=model::MIX_LIMIT).contains(&rows));
+        assert_eq!(fs::read_dir(dir.path())?.count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires test tools and network access to the non-music test clip"]
+    fn mix_selected_clip() -> Result<()> {
+        let root = PathBuf::from(std::env::var("YTDL_TEST_TOOLS")?);
+        let dir = tempfile::tempdir()?;
+        for audio in [false, true] {
+            let req = Request {
+                url: "https://www.youtube.com/watch?v=jNQXAC9IVRw&list=RDMM".into(),
+                playlist: true,
+                audio,
+                items: vec![SelectedItem {
+                    index: 7,
+                    id: "jNQXAC9IVRw".into(),
+                }],
+                folder: dir.path().into(),
+                height: Some(360),
+            };
+            let events = collect(&root, req, false)?;
+            let mut count = 0;
+            for event in events {
+                match event {
+                    Event::Item(item) => assert_eq!(
+                        (
+                            item.playlist_index,
+                            item.playlist_autonumber,
+                            item.n_entries
+                        ),
+                        (Some(7), Some(1), Some(1))
+                    ),
+                    Event::File(file) => {
+                        assert_eq!(file.playlist_index, Some(7));
+                        check_streams(&root, &file.filepath, audio)?;
+                        count += 1;
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(count, 1);
+        }
+        Ok(())
+    }
+
     fn check_streams(root: &Path, path: &Path, audio: bool) -> Result<()> {
         assert_eq!(
             path.extension().and_then(|s| s.to_str()),
@@ -240,6 +319,7 @@ pub enum Event {
 }
 #[derive(Debug, Deserialize)]
 pub struct ItemProgress {
+    id: String,
     pub title: String,
     pub playlist_index: Option<usize>,
     pub playlist_autonumber: Option<usize>,
@@ -248,6 +328,7 @@ pub struct ItemProgress {
 
 #[derive(Debug, Deserialize)]
 pub struct SavedFile {
+    id: String,
     pub playlist_index: Option<usize>,
     pub filepath: PathBuf,
 }
@@ -348,6 +429,17 @@ pub fn run(
     stop: Arc<AtomicBool>,
     notify: Notify,
 ) -> Result<()> {
+    let mix = r.mix_url();
+    if mix.is_some() && !preview {
+        ensure!(
+            (1..=model::MIX_LIMIT).contains(&r.items.len())
+                && r.items
+                    .iter()
+                    .all(|item| (1..=model::MIX_LIMIT).contains(&item.index)
+                        && model::is_video_id(&item.id)),
+            "Hãy xem Mix và chọn video trước khi tải."
+        );
+    }
     if !preview {
         fs::create_dir_all(&r.folder)
             .with_context(|| format!("Không thể tạo thư mục {}.", r.folder.display()))?;
@@ -389,6 +481,10 @@ pub fn run(
         }
         if preview {
             cmd.arg("--simulate");
+            if mix.is_some() {
+                info.batch.mix = true;
+                cmd.arg("--playlist-end").arg(model::MIX_LIMIT.to_string());
+            }
             if r.playlist {
                 cmd.args(["--yes-playlist","--flat-playlist","--lazy-playlist","--print",
                 "%(.{playlist_index,playlist_title,playlist_channel,playlist_uploader,playlist_count,id,title,duration,availability,channel,uploader,upload_date})j"]);
@@ -399,12 +495,15 @@ pub fn run(
                     "%(.{id,title,channel,uploader,duration,upload_date})j",
                 ]);
             }
-            cmd.arg("--").arg(&r.url);
+            cmd.arg("--").arg(mix.as_ref().unwrap_or(&r.url));
         } else {
             cmd.arg("--ffmpeg-location").arg(root.join("Tools"));
         }
         execute(cmd, &r, &job, &notify, preview.then_some(info))?;
         if preview {
+            if mix.is_some() && info.video.is_some() {
+                bail!("Không mở được Mix. Hãy sao chép liên kết từ video đang phát trong Mix.");
+            }
             if let Some(video) = &info.video {
                 ensure!(model::is_video_id(&video.id), "Không tìm thấy ID video.");
                 if !use_js {
@@ -424,6 +523,16 @@ pub fn run(
     };
     let result = attempt(!preview, &mut info);
     // Never restart a partially displayed playlist or retry real downloads.
+    if preview && mix.is_some() && result.is_err() && info.last_index == 0 {
+        job.check()?;
+        if info.video.is_some()
+            || result
+                .as_ref()
+                .is_err_and(|e| e.to_string().contains("playlist type is unviewable"))
+        {
+            bail!("Không mở được Mix. Hãy mở video trong Mix trên YouTube rồi chọn Xem playlist.");
+        }
+    }
     if preview && result.is_err() && info.last_index == 0 {
         job.check()?;
         note("Đang lấy thêm thông tin bằng Deno…");
@@ -440,7 +549,15 @@ pub fn run(
         } else {
             info.flush(&notify);
         }
-        notify(Event::Done("Đã lấy thông tin.".into()));
+        let status = if mix.is_some() {
+            format!(
+                "Mix · Hiển thị tối đa {} video. Chọn video bạn muốn tải.",
+                model::MIX_LIMIT
+            )
+        } else {
+            "Đã lấy thông tin.".into()
+        };
+        notify(Event::Done(status));
     }
     Ok(())
 }
@@ -452,9 +569,10 @@ fn execute(
     notify: &Notify,
     mut preview: Option<&mut PreviewStream>,
 ) -> Result<()> {
+    let mix = r.mix_url().is_some();
     let mut selection = None;
     if preview.is_none() {
-        if !r.items.is_empty() {
+        if !mix && !r.items.is_empty() {
             let config = selection_config(r)?;
             cmd.arg("--config-locations").arg(config.path());
             selection = Some(config);
@@ -518,7 +636,13 @@ fn execute(
                             .context("Không đọc được thông tin YouTube.")?;
                     }
                 } else if let Some(data) = s.strip_prefix("ITEM ") {
-                    let item: ItemProgress = serde_json::from_str(data)?;
+                    let mut item: ItemProgress = serde_json::from_str(data)?;
+                    if mix {
+                        let (order, index) = mix_position(r, &item.id)?;
+                        item.playlist_index = Some(index);
+                        item.playlist_autonumber = Some(order);
+                        item.n_entries = Some(r.items.len());
+                    }
                     expected = expected.or(item.n_entries);
                     attempted.extend(item.playlist_index);
                     notify(Event::Item(item));
@@ -543,7 +667,10 @@ fn execute(
                         notify(Event::Percent((percent / 100.).clamp(0., 1.), stream));
                     }
                 } else if let Some(data) = s.strip_prefix("FILE ") {
-                    let file: SavedFile = serde_json::from_str(data)?;
+                    let mut file: SavedFile = serde_json::from_str(data)?;
+                    if mix {
+                        file.playlist_index = Some(mix_position(r, &file.id)?.1);
+                    }
                     if file.filepath.is_file() {
                         files += 1;
                         notify(Event::File(file));
@@ -594,6 +721,16 @@ fn execute(
         }
     }
     Ok(())
+}
+
+fn mix_position(request: &Request, id: &str) -> Result<(usize, usize)> {
+    request
+        .items
+        .iter()
+        .enumerate()
+        .find(|(_, item)| item.id == id)
+        .map(|(order, item)| (order + 1, item.index))
+        .context("Video không có trong các mục đã chọn của Mix.")
 }
 
 fn selection_config(request: &Request) -> Result<tempfile::NamedTempFile> {

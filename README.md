@@ -1,8 +1,8 @@
-# YouTube Downloader 3.5.0 Portable
+# YouTube Downloader 3.5.1 Portable
 
 Tải video YouTube dưới dạng **MP4** hoặc lưu âm thanh **MP3** trên Windows x64. Dán liên kết để xem thông tin video, chọn từng mục trong playlist và theo dõi tiến độ tải.
 
-**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.0/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.5.0)
+**[Tải YouTubeDownloader.exe cho Windows x64](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.1/YouTubeDownloader.exe)** · [Ghi chú phát hành](https://github.com/btanh258/YouTubeDownloader/releases/tag/v3.5.1)
 
 Tải một tệp EXE và mở trực tiếp. Bạn có thể đặt EXE trên Desktop, trong Downloads hoặc trên USB. Ứng dụng chỉ tạo lối tắt và đăng ký liên kết trình duyệt khi bạn chọn trong **Cài đặt**.
 
@@ -43,7 +43,7 @@ Tải tệp EXE mới thủ công một lần, đặt bên ngoài thư mục cũ
 
 ## Cập nhật và gỡ ứng dụng
 
-- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE. Khi cập nhật từ 3.4.0 lên 3.5.0, ứng dụng tiếp tục dùng cấu hình và công cụ trong cùng thư mục dữ liệu.
+- Từ bản 3.4.0, chọn **Cài đặt → Cập nhật ứng dụng**. Nếu có bản mới, chọn **Cập nhật** để tải EXE và kiểm tra SHA-256. Cần quyền ghi trong thư mục chứa EXE. Khi cập nhật lên 3.5.1, ứng dụng tiếp tục dùng cấu hình và công cụ trong cùng thư mục dữ liệu.
 - Trong lúc thay tệp, ứng dụng dùng thư mục tạm có đuôi `.ytdl-update` cạnh EXE. Bản cũ chỉ đóng khi bản mới vẽ được cửa sổ và xác nhận đúng phiên bản. Nếu khởi động thất bại, ứng dụng thử khôi phục EXE trước. Nếu mất điện trong lúc cập nhật, hãy giữ tệp `previous.exe` trong thư mục tạm để phục hồi.
 - Khi di chuyển EXE, có thể tạo lại lối tắt Desktop và đăng ký lại liên kết trình duyệt trong **Cài đặt**.
 - Để giữ cấu hình và công cụ, chỉ xóa EXE sau khi đóng ứng dụng. **Cài đặt → Gỡ ứng dụng** xóa cả tệp chạy, các tệp dữ liệu do ứng dụng quản lý, lối tắt và đăng ký trình duyệt trỏ tới bản này. Các bản EXE của cùng tài khoản dùng chung dữ liệu. Video đã tải được giữ lại.
@@ -59,15 +59,16 @@ Tải tệp EXE mới thủ công một lần, đặt bên ngoài thư mục cũ
 | :---: | :---: |
 | ![Chọn MP4 và giới hạn độ phân giải](docs/screenshots/extension-light.png) | ![Cửa sổ tiện ích ở chế độ tối](docs/screenshots/extension-dark.png) |
 
-**Nếu đã dùng tiện ích 3.4.x**, hãy cập nhật ứng dụng trước. Tại `chrome://extensions` hoặc `edge://extensions`, chọn **Reload** cho YouTube Downloader và tải lại các thẻ YouTube đang mở một lần. Sau đó bạn có thể chuyển từ trang chủ sang video mà không cần F5.
+**Nếu đã dùng tiện ích 3.4.x hoặc 3.5.0**, hãy cập nhật ứng dụng trước. Tại `chrome://extensions` hoặc `edge://extensions`, chọn **Reload** cho YouTube Downloader và tải lại các thẻ YouTube đang mở một lần. Sau đó bạn có thể chuyển từ trang chủ sang video mà không cần F5.
 
 **Nếu mới cài**, mở **Cài đặt** trong ứng dụng, chọn **Đăng ký ytdl://** và **Sao chép đường dẫn**. Tại trang quản lý tiện ích, bật chế độ nhà phát triển, chọn **Load unpacked** và dán đường dẫn vừa sao chép. Dùng thư mục do ứng dụng tạo để bật được tải nhanh. Nếu đã đổi thư mục dữ liệu, hãy nạp lại tiện ích từ đường dẫn mới.
 
 - Trên video hoặc Shorts, bấm nút tải để mở ứng dụng. Bấm mũi tên bên cạnh để chọn **MP4**, **MP3**, xem playlist nếu có hoặc sao chép liên kết. Tiện ích chỉ ghi vào bộ nhớ tạm khi bạn chọn sao chép.
-- Trên trang chủ và trang tìm kiếm, rê chuột lên ảnh video rồi bấm biểu tượng tải. Bạn cũng có thể nhấp chuột phải vào liên kết YouTube và chọn **Tải bằng YouTube Downloader**.
-- Bấm biểu tượng tiện ích để xem ảnh, tiêu đề, kênh và thời lượng nếu có. Chọn định dạng và giới hạn độ phân giải MP4. Trình duyệt ghi nhớ lựa chọn trên máy.
+- Trên trang chủ và trang tìm kiếm, rê chuột lên ảnh video rồi bấm biểu tượng tải. Nhấp chuột phải vào liên kết video hoặc playlist rồi chọn **Tải bằng YouTube Downloader** để gửi liên kết đó. Trên trang video, Shorts hoặc playlist, bạn có thể nhấp chuột phải vào vùng trống để gửi nội dung đang xem.
+- Nếu thiếu mục tải trong menu chuột phải, mở biểu tượng tiện ích một lần để tạo lại menu, rồi thử lại.
+- Bấm biểu tượng tiện ích để xem ảnh, tiêu đề, kênh và thời lượng nếu có. Mặc định tải MP4. Chọn **MP3** để lấy âm thanh cho một lần gửi. Tiện ích chỉ ghi nhớ giới hạn độ phân giải MP4 và tùy chọn tải ngay.
 - Mặc định bạn xác nhận trong ứng dụng. Bật **Cài đặt → Tải ngay video vào thư mục gần nhất** trong tiện ích để bỏ qua bước này với video đơn. Trình duyệt vẫn có thể hỏi trước khi cho phép mở ứng dụng.
-- **Xem playlist** luôn mở bản xem trước. Bấm **Bỏ chọn hết** nếu bạn chỉ muốn chọn vài mục. Ứng dụng hiển thị tiến độ từng mục khi tải.
+- **Xem playlist** luôn mở bản xem trước. Bấm **Bỏ chọn hết** nếu bạn chỉ muốn chọn vài mục. Ứng dụng hiển thị tiến độ từng mục khi tải. Với YouTube Mix, ứng dụng hiển thị tối đa 50 mục, ban đầu chưa chọn mục nào. Video được tải theo mã đã chọn kể cả khi YouTube sắp xếp lại Mix.
 - Các yêu cầu đưa tới cùng bản EXE và thư mục dữ liệu dùng chung cửa sổ. Khi đang tải, các liên kết khác được xếp hàng trong phiên hiện tại. Bạn có thể xóa hàng chờ mà vẫn giữ lượt tải đang chạy.
 
 ## Công cụ xử lý media

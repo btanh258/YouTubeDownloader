@@ -1,6 +1,7 @@
 "use strict";
 const YTDL = (() => {
-    const defaults = { format: "mp4", height: "best", quick: false };
+    // Only remember quality and quick mode. Ignore legacy stored MP3 preferences.
+    const defaults = { height: "best", quick: false };
     const heights = ["best", "2160", "1440", "1080", "720", "480", "360"];
     const settings = () => chrome.storage.local.get(defaults);
 
@@ -23,6 +24,8 @@ const YTDL = (() => {
         if (!item) return "ytdl://open/";
         const target = list || !item.video ? { list: item.playlist } : { video: item.video };
         const params = new URLSearchParams(target);
+        // A Mix is resolved on the watch page, not the standalone playlist page.
+        if (target.list?.startsWith("RD") && item.video) params.set("seed", item.video);
         params.set("format", opts.format === "mp3" ? "mp3" : "mp4");
         if (opts.height !== "best" && heights.includes(opts.height)) params.set("height", opts.height);
         if (target.video && opts.quick && YTDL_PAIR) params.set("quick", YTDL_PAIR);

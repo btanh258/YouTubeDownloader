@@ -37,6 +37,49 @@ pub fn is_playlist_link(raw: &str) -> bool {
     url::Url::parse(raw.trim()).is_ok_and(|url| url.path() == "/playlist")
 }
 
+pub const MIX_LIMIT: usize = 50;
+
+// Old extensions and manually pasted playlist links may carry just the Mix ID.
+// Preserve explicit seeds (including those for RDMM), then try an embedded ID.
+pub fn mix_url(raw: &str) -> Option<String> {
+    let url = url::Url::parse(raw).ok()?;
+    let param = |name: &str| {
+        url.query_pairs()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.into_owned())
+    };
+    let list = param("list")?;
+    if !list.starts_with("RD") || !valid_list_id(&list) {
+        return None;
+    }
+    let explicit = param("v").or_else(|| {
+        let path = url.path();
+        if url.host_str() == Some("youtu.be") {
+            Some(path.trim_start_matches('/').to_owned())
+        } else {
+            path.strip_prefix("/shorts/")
+                .or_else(|| path.strip_prefix("/live/"))
+                .map(str::to_owned)
+        }
+    });
+    let seed = explicit.as_deref().filter(|v| is_video_id(v)).or_else(|| {
+        ["RD", "RDAMVM", "RDMM"]
+            .iter()
+            .find_map(|prefix| list.strip_prefix(prefix).filter(|id| is_video_id(id)))
+    });
+    Some(match seed {
+        Some(id) => format!("https://www.youtube.com/watch?v={id}&list={list}"),
+        None => raw.to_owned(),
+    })
+}
+
+pub fn valid_list_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+}
+
 pub fn is_video_id(id: &str) -> bool {
     id.len() == 11
         && id
@@ -78,6 +121,7 @@ impl PlaylistEntry {
 
 #[derive(Debug, Default, Clone)]
 pub struct PlaylistInfo {
+    pub mix: bool,
     pub title: Option<String>,
     pub channel: Option<String>,
     pub uploader: Option<String>,
@@ -151,9 +195,18 @@ fn fragment_workers(cores: usize, audio: bool, playlist: bool) -> usize {
 }
 
 impl Request {
+    pub fn mix_url(&self) -> Option<String> {
+        if self.playlist {
+            mix_url(&self.url)
+        } else {
+            None
+        }
+    }
+
     pub fn args(&self) -> Vec<String> {
+        let mix = self.mix_url().is_some();
         let mut args = vec![
-            if self.playlist {
+            if self.playlist && !mix {
                 "--yes-playlist"
             } else {
                 "--no-playlist"
@@ -189,9 +242,9 @@ impl Request {
                 "--progress-template",
                 "download:PROGRESS %(info.vcodec)s %(info.acodec)s %(progress._percent_str)s",
                 "--print",
-                r#"before_dl:ITEM %(.{playlist_index,playlist_autonumber,n_entries,title})j"#,
+                r#"before_dl:ITEM %(.{id,playlist_index,playlist_autonumber,n_entries,title})j"#,
                 "--print",
-                r#"after_move:FILE %(.{playlist_index,filepath})j"#,
+                r#"after_move:FILE %(.{id,playlist_index,filepath})j"#,
                 "-N",
             ]
             .map(String::from),
@@ -201,8 +254,24 @@ impl Request {
         args.push("-P".into());
         args.push(self.folder.to_string_lossy().into_owned());
         args.push("-o".into());
-        args.push(if self.playlist{"%(playlist_title,playlist,uploader)s/%(playlist_index)03d - %(title).160B [%(id)s].%(ext)s"}else{"%(title).160B [%(id)s].%(ext)s"}.into());
-        args.extend(["--".into(), self.url.clone()]);
+        args.push(if mix {
+            "YouTube Mix/%(title).160B [%(id)s].%(ext)s"
+        } else if self.playlist {
+            "%(playlist_title,playlist,uploader)s/%(playlist_index)03d - %(title).160B [%(id)s].%(ext)s"
+        } else {
+            "%(title).160B [%(id)s].%(ext)s"
+        }.into());
+        args.push("--".into());
+        if mix {
+            // Mix positions can change on each query. Use the selected snapshot only.
+            args.extend(
+                self.items
+                    .iter()
+                    .map(|item| format!("https://www.youtube.com/watch?v={}", item.id)),
+            );
+        } else {
+            args.push(self.url.clone());
+        }
         args
     }
 }
@@ -210,6 +279,51 @@ impl Request {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mix_seed_and_snapshot() {
+        let original = "https://www.youtube.com/playlist?list=RDCpnlt4psFbg";
+        assert_eq!(
+            mix_url(original).unwrap(),
+            "https://www.youtube.com/watch?v=Cpnlt4psFbg&list=RDCpnlt4psFbg"
+        );
+        assert_eq!(
+            mix_url("https://youtu.be/jNQXAC9IVRw?list=RDMM").unwrap(),
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw&list=RDMM"
+        );
+        assert!(mix_url("https://www.youtube.com/playlist?list=PL123").is_none());
+        let mut request = Request {
+            url: original.into(),
+            playlist: true,
+            items: vec![
+                SelectedItem {
+                    index: 2,
+                    id: "jNQXAC9IVRw".into(),
+                },
+                SelectedItem {
+                    index: 4,
+                    id: "oIDvyxFjXPw".into(),
+                },
+            ],
+            folder: PathBuf::new(),
+            audio: false,
+            height: None,
+        };
+        let args = request.args();
+        assert!(args.contains(&"--no-playlist".to_string()));
+        let pos = args.iter().position(|s| s == "--").unwrap();
+        assert_eq!(
+            &args[pos + 1..],
+            &[
+                "https://www.youtube.com/watch?v=jNQXAC9IVRw",
+                "https://www.youtube.com/watch?v=oIDvyxFjXPw"
+            ]
+        );
+        request.url = "https://www.youtube.com/watch?v=jNQXAC9IVRw&list=RDMM".into();
+        request.playlist = false;
+        request.items.clear();
+        assert_eq!(request.args().last(), Some(&request.url));
+    }
+
     #[test]
     fn fragment_limits() {
         assert_eq!(fragment_workers(1, false, false), 1);

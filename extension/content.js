@@ -100,11 +100,7 @@
             notify("Hãy tải lại trang YouTube để dùng tiện ích mới.");
             return;
         }
-        if (format) {
-            options.format = format;
-            chrome.storage.local.set({format});
-        }
-        if (YTDL.launch(item, options, playlist)) notify("Đang mở YouTube Downloader. " + YTDL.help);
+        if (YTDL.launch(item, { ...options, format: format || "mp4" }, playlist)) notify("Đang mở YouTube Downloader. " + YTDL.help);
     }
 
     function controls(kind) {
@@ -224,12 +220,34 @@
     let hovered;
     function hideThumb() {
         thumb?.remove();
-        hovered = null;
+        thumb = hovered = null;
+    }
+    function thumbPosition(link, rect) {
+        // YouTube's sticky topic bar can cover part of the thumbnail even
+        // when the link's bounding box is entirely within the viewport.
+        const size = 34, inset = 7;
+        const x = Math.max(0, rect.left) + inset;
+        if (x + size + inset > Math.min(rect.right, innerWidth)) return null;
+        const top = Math.max(0, rect.top) + inset;
+        const bottom = Math.min(innerHeight, rect.bottom) - inset - size;
+        if (bottom < top) return null;
+        function exposed(px, py) {
+            const hit = document.elementFromPoint(px, py);
+            if (!hit) return false;
+            if (link.contains(hit)) return true;
+            // The autoplay preview is a separate overlay above the original link.
+            return !!hit.closest("#video-preview") && document.elementsFromPoint(px, py).includes(link);
+        }
+        for (const y of [top, bottom]) {
+            if (exposed(x, y) && exposed(x + size, y) &&
+                exposed(x, y + size) && exposed(x + size, y + size)) return { x, y };
+        }
+        return null;
     }
     function thumbnail(e) {
         if (document.hidden || !["/","/results"].includes(location.pathname)) return;
         if (e.target === thumb) return;
-        if (hovered?.isConnected) {
+        if (hovered?.isConnected && (hovered.contains(e.target) || e.target.closest("#video-preview"))) {
             const r = hovered.getBoundingClientRect();
             if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) return;
         }
@@ -240,11 +258,13 @@
         if (!a || !YTDL.media(a.href)) return;
         const rect = a.getBoundingClientRect();
         if (rect.width < 75 || rect.height < 54) return;
+        const position = thumbPosition(a, rect);
+        if (!position) return;
         hovered = a;
         thumb = host("thumb");
         thumb.id = "ytdl-hover";
-        thumb.style.left = rect.left + 7 + "px";
-        thumb.style.top = rect.top + 7 + "px";
+        thumb.style.left = position.x + "px";
+        thumb.style.top = position.y + "px";
         thumb.shadowRoot.append(button("download","Tải video này",() => send(YTDL.media(a.href)), ""));
         document.body.append(thumb);
     }

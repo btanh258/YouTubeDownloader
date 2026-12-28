@@ -1,6 +1,6 @@
-//! A browser request carries one YouTube ID. Never accept paths, command
+//! A browser request carries a YouTube ID and an optional Mix seed. Never accept paths, command
 //! arguments or arbitrary URLs in the quick-download protocol.
-use crate::model::{is_playlist_link, is_video_id, youtube_url};
+use crate::model::{is_playlist_link, is_video_id, valid_list_id, youtube_url};
 use anyhow::{Result, bail, ensure};
 use std::{fs, path::Path};
 
@@ -10,6 +10,7 @@ pub struct Incoming {
     pub audio: bool,
     pub height: Option<u32>,
     pub quick: bool,
+    playlist: bool,
 }
 
 pub fn parse(root: &Path, raw: &str) -> Result<Incoming> {
@@ -27,23 +28,18 @@ pub fn parse(root: &Path, raw: &str) -> Result<Incoming> {
     let mut req = Incoming::default();
     let mut key = String::new();
     let mut video = false;
+    let mut seed = None;
+    let mut list = None;
     let mut seen = std::collections::HashSet::new();
     for (name, val) in uri.query_pairs() {
         ensure!(seen.insert(name.clone()), "Tham số bị lặp.");
         match name.as_ref() {
-            "video" if req.url.is_empty() && is_video_id(&val) => {
+            "video" if list.is_none() && is_video_id(&val) => {
                 req.url = format!("https://www.youtube.com/watch?v={val}");
                 video = true;
             }
-            "list"
-                if req.url.is_empty()
-                    && (1..=128).contains(&val.len())
-                    && val
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) =>
-            {
-                req.url = format!("https://www.youtube.com/playlist?list={val}");
-            }
+            "list" if !video && valid_list_id(&val) => list = Some(val.into_owned()),
+            "seed" if is_video_id(&val) => seed = Some(val.into_owned()),
             "format" if matches!(val.as_ref(), "mp3" | "mp4") => req.audio = val == "mp3",
             "height"
                 if matches!(
@@ -57,6 +53,15 @@ pub fn parse(root: &Path, raw: &str) -> Result<Incoming> {
             _ => bail!("Liên kết tiện ích không hợp lệ."),
         }
     }
+    if let Some(seed) = seed {
+        let Some(id) = list.as_deref().filter(|s| s.starts_with("RD")) else {
+            bail!("Liên kết Mix không hợp lệ.");
+        };
+        req.playlist = true;
+        req.url = format!("https://www.youtube.com/watch?v={seed}&list={id}");
+    } else if let Some(id) = list {
+        req.url = format!("https://www.youtube.com/playlist?list={id}");
+    }
     ensure!(!req.url.is_empty(), "Thiếu mã video hoặc playlist.");
     if video && key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()) {
         req.quick = fs::read_to_string(root.join("extension/pair.js"))
@@ -67,13 +72,41 @@ pub fn parse(root: &Path, raw: &str) -> Result<Incoming> {
 
 impl Incoming {
     pub fn preview(&self) -> bool {
-        is_playlist_link(&self.url)
+        self.playlist || is_playlist_link(&self.url)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mix_seed_cannot_become_a_quick_video() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let request = |query: &str| parse(root.path(), &format!("ytdl://send/?{query}"));
+        for q in [
+            "list=RDCpnlt4psFbg&seed=jNQXAC9IVRw",
+            "seed=jNQXAC9IVRw&list=RDCpnlt4psFbg",
+        ] {
+            let req = request(q)?;
+            assert!(req.preview() && !req.quick && !req.audio);
+            assert_eq!(
+                req.url,
+                "https://www.youtube.com/watch?v=jNQXAC9IVRw&list=RDCpnlt4psFbg"
+            );
+        }
+        assert!(request("list=RDCpnlt4psFbg&format=mp3")?.audio);
+        for q in [
+            "video=jNQXAC9IVRw&seed=jNQXAC9IVRw",
+            "list=PL123&seed=jNQXAC9IVRw",
+            "seed=no&list=RDMM",
+            "list=RDMM&video=jNQXAC9IVRw",
+            "seed=jNQXAC9IVRw",
+        ] {
+            assert!(request(q).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn paired_quick_download_only_for_single_video() -> Result<()> {
