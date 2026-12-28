@@ -1,4 +1,5 @@
 use crate::{
+    browser::Incoming,
     download::{self, Event, Notify},
     model::{
         Config, PlaylistEntry, PlaylistInfo, Preview, Request, SelectedItem, VideoInfo,
@@ -100,6 +101,7 @@ enum Page {
 }
 pub enum Launch {
     Download(Option<String>),
+    Browser(Incoming),
     Updated,
     Uninstall,
     InvalidLink(String),
@@ -257,6 +259,8 @@ pub struct App {
     confirmation: Option<Confirmation>,
     uninstall_launch: bool,
     registered: bool,
+    waiting: std::collections::VecDeque<Incoming>,
+    received: Option<(Incoming, std::time::Instant)>,
 }
 fn worker_notifier(
     tx: mpsc::Sender<Event>,
@@ -288,11 +292,16 @@ impl App {
 
         let uninstall_launch = matches!(initial, Launch::Uninstall);
         let invalid = matches!(&initial, Launch::InvalidLink(_));
+        let mut incoming = None;
         let (initial_url, status) = match initial {
             Launch::Updated => (
                 None,
                 format!("Đã cập nhật lên phiên bản {}.", env!("CARGO_PKG_VERSION")),
             ),
+            Launch::Browser(req) => {
+                incoming = Some(req);
+                (Some(String::new()), "Sẵn sàng".into())
+            }
             Launch::Download(url) => (url, "Sẵn sàng".into()),
             Launch::InvalidLink(message) => (Some(String::new()), message),
             Launch::Uninstall => (Some(String::new()), "Sẵn sàng".into()),
@@ -315,7 +324,7 @@ impl App {
             TextureOptions::LINEAR,
         );
         let playlist = is_playlist_link(&url);
-        Self {
+        let mut app = Self {
             window,
             logo,
             caption: None,
@@ -345,6 +354,58 @@ impl App {
             confirmation: uninstall_launch.then_some(Confirmation::Uninstall),
             uninstall_launch,
             registered,
+            waiting: Default::default(),
+            received: None,
+        };
+        if let Some(req) = incoming {
+            app.accept(req);
+        }
+        app
+    }
+    pub fn browser_link(&mut self, arg: &str) {
+        match crate::browser::parse(&self.root, arg) {
+            Ok(req) => self.accept(req),
+            Err(e) if !self.busy => self.report(e.to_string(), true),
+            Err(_) => {}
+        }
+    }
+    fn accept(&mut self, req: Incoming) {
+        if req.url.is_empty() || self.close_after_job {
+            return;
+        }
+        if self
+            .received
+            .as_ref()
+            .is_some_and(|(prev, t)| prev == &req && t.elapsed().as_secs() < 2)
+            || self.waiting.contains(&req)
+        {
+            return;
+        }
+        self.received = Some((req.clone(), std::time::Instant::now()));
+        if self.busy || self.confirmation.is_some() || !self.waiting.is_empty() {
+            if self.waiting.len() < 50 {
+                self.waiting.push_back(req);
+            } else {
+                self.report("Hàng chờ đã đủ 50 liên kết.".into(), true);
+            }
+        } else {
+            self.open_request(req);
+        }
+    }
+    fn open_request(&mut self, req: Incoming) {
+        self.page = Page::Download;
+        self.playlist = req.preview();
+        self.url = req.url;
+        self.audio = req.audio;
+        self.height = req.height;
+        self.preview = None;
+        self.pending_preview = None;
+        self.last = None;
+        self.title.clear();
+        self.progress = None;
+        self.report("Đã nhận liên kết từ trình duyệt.".into(), false);
+        if self.playlist || req.quick {
+            self.start(self.playlist);
         }
     }
     fn report(&mut self, s: String, error: bool) {
@@ -529,6 +590,9 @@ impl App {
                 }
                 Event::Updated => return true,
                 Event::Done(s) => {
+                    let downloaded = self.pending_preview.is_none()
+                        && self.last.is_some()
+                        && !self.stop.load(Ordering::Relaxed);
                     if let Some(key) = self.pending_preview.take()
                         && let Some(view) = &self.preview
                         && !self.stop.load(Ordering::Relaxed)
@@ -538,6 +602,13 @@ impl App {
                     self.busy = false;
                     self.progress = None;
                     self.report(s, false);
+                    if downloaded
+                        && !self.close_after_job
+                        && self.confirmation.is_none()
+                        && let Some(next) = self.waiting.pop_front()
+                    {
+                        self.open_request(next);
+                    }
                 }
                 Event::Error(s) => {
                     self.pending_preview = None;
@@ -970,7 +1041,7 @@ impl App {
         });
         ui.add_space(12.);
         ui.label(bold("Tiện ích trình duyệt", 19.));
-        ui.label(quiet("Trong Chrome hoặc Edge, bật chế độ nhà phát triển, chọn Load unpacked rồi dán đường dẫn đến thư mục tiện ích."));
+        ui.label(quiet("Chrome hoặc Edge · Bật chế độ nhà phát triển, chọn Load unpacked và dán đường dẫn. Sau khi cập nhật, chọn Reload rồi tải lại các thẻ YouTube."));
         ui.add_space(4.);
         ui.horizontal_wrapped(|ui| {
             if ui
@@ -986,7 +1057,7 @@ impl App {
                     arboard::Clipboard::new()?.set_text(p.display().to_string())?;
                     Ok(())
                 }) {
-                    Ok(()) => self.report("Đã sao chép thư mục extension.".into(), false),
+                    Ok(()) => self.report("Đã sao chép đường dẫn tiện ích.".into(), false),
                     Err(e) => self.report(e.to_string(), true),
                 }
             }
@@ -1227,6 +1298,23 @@ impl App {
         }
     }
     fn activity(&mut self, ui: &mut Ui) {
+        if !self.waiting.is_empty() {
+            ui.horizontal(|ui| {
+                ui.label(quiet(&format!(
+                    "Đang chờ · {} liên kết",
+                    self.waiting.len()
+                )));
+                if !self.busy
+                    && ui.button("Mở tiếp").clicked()
+                    && let Some(next) = self.waiting.pop_front()
+                {
+                    self.open_request(next);
+                }
+                if ui.button("Xóa hàng chờ").clicked() {
+                    self.waiting.clear();
+                }
+            });
+        }
         if self.page == Page::Download && !self.title.is_empty() {
             ui.add(Label::new(bold(&self.title, 16.)).truncate())
                 .on_hover_text(&self.title);

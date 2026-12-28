@@ -181,17 +181,19 @@ pub fn uninstall(data: &Path) -> Result<()> {
         "Tools/deno.exe",
         "Tools/ffmpeg.exe",
         "Tools/ffprobe.exe",
-        "extension/manifest.json",
-        "extension/content.js",
-        "extension/icon-16.png",
-        "extension/icon-32.png",
-        "extension/icon-48.png",
-        "extension/icon-128.png",
+        "extension/pair.js",
+        ".launch",
         "config.json",
     ] {
         let file = data.join(name);
         if file.is_file() {
             fs::remove_file(file)?
+        }
+    }
+    for &(name, _) in crate::tools::EXTENSION {
+        let file = data.join("extension").join(name);
+        if file.is_file() {
+            fs::remove_file(file)?;
         }
     }
     for dir in [

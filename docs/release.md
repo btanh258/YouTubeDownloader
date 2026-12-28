@@ -1,13 +1,16 @@
-## YouTube Downloader 3.4.1 · Windows x64
+## YouTube Downloader 3.5.0 · Windows x64
 
-**Đang dùng 3.4.0?** Chọn **Cài đặt → Cập nhật ứng dụng → Cập nhật**. Ứng dụng thay tệp EXE tại chỗ và tiếp tục dùng cấu hình, thư mục gần đây và các công cụ đã tải.
+[Tải YouTubeDownloader.exe](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.5.0/YouTubeDownloader.exe) hoặc chọn **Cài đặt → Cập nhật ứng dụng** trong bản 3.4.x. Tiện ích được đóng gói trong EXE.
 
-Nếu dùng lần đầu hoặc đang ở 3.3.0 trở về trước, tải [YouTubeDownloader.exe](https://github.com/btanh258/YouTubeDownloader/releases/download/v3.4.1/YouTubeDownloader.exe) và mở trực tiếp. Với bản cũ, đặt EXE ngoài thư mục cũ và chọn lại thư mục lưu video.
+**Đã dùng tiện ích?** Sau khi cập nhật ứng dụng, vào `chrome://extensions` hoặc `edge://extensions`, chọn **Reload** cho YouTube Downloader rồi tải lại các thẻ YouTube đang mở một lần.
 
 ### Thay đổi
 
-- Bỏ chức năng nhập dữ liệu từ bản cũ. Ứng dụng không quét tìm bản cài trước hay hiện hộp thoại hỏi nhập.
-- Giảm thời gian chuẩn bị cho các lượt tải tiếp theo trong cùng phiên bằng cách tránh khởi chạy lại FFmpeg và ffprobe chỉ để đọc phiên bản khi hai tệp vẫn giữ nguyên. Nút **Cập nhật FFmpeg** vẫn kiểm tra trực tiếp.
-- Giảm số lần đánh thức giao diện khi nhiều thông báo tiến độ đến cùng lúc. Từng mục trong playlist vẫn có tiến độ riêng.
+- Sửa lỗi mất nút khi mở video từ trang chủ. Nút tự gắn vào thanh thao tác đang hiển thị, kể cả khi YouTube dựng lại thanh này. Bỏ quét định kỳ mỗi hai giây và ngừng theo dõi khi thẻ bị ẩn.
+- Nút tải sáng/tối và menu chọn MP4, MP3, playlist, sao chép liên kết hoặc cài đặt. Tiện ích không tự ghi đè bộ nhớ tạm.
+- Hỗ trợ Shorts, trang playlist, ảnh video ở trang chủ và kết quả tìm kiếm, cùng menu chuột phải trên liên kết YouTube.
+- Bấm biểu tượng tiện ích để xem video hiện tại, chọn định dạng và chất lượng. Lựa chọn được lưu trong trình duyệt.
+- Mặc định mở ứng dụng để xác nhận. Có thể bật tải ngay cho video đơn. Playlist luôn mở bản xem trước để chọn mục.
+- Gửi liên kết vào cửa sổ đang mở và xếp hàng trong lúc tải. Không cần tiến trình nền thường trực.
 
-[Xem giao diện và hướng dẫn sử dụng](https://github.com/btanh258/YouTubeDownloader/tree/v3.4.1#readme)
+[Xem giao diện và cách cài tiện ích](https://github.com/btanh258/YouTubeDownloader/tree/v3.5.0#tiện-ích-chrome-và-edge)

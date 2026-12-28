@@ -1,4 +1,6 @@
 #![windows_subsystem = "windows"]
+mod bridge;
+mod browser;
 mod download;
 mod http;
 mod model;
@@ -19,10 +21,11 @@ fn app() -> Result<()> {
     let exe = env::current_exe()?;
     let root = portable::data_dir()?;
     portable::finish_update(&exe);
-    if root.join("extension/manifest.json").is_file() {
-        tools::extension(&root)?;
-    }
     match arg.as_deref() {
+        Some("--export-extension") => {
+            tools::extension(&root)?;
+            return Ok(());
+        }
         Some("--prepare-tools") => {
             tools::engine(
                 &root,
@@ -40,11 +43,21 @@ fn app() -> Result<()> {
         }
         _ => {}
     }
+    let mut launch_lock = None;
+    if !matches!(arg.as_deref(), Some("--after-update" | "--uninstall")) {
+        launch_lock = Some(bridge::launch_lock(&root)?);
+        if bridge::forward(&root, arg.as_deref().unwrap_or("ytdl://open/"))? {
+            return Ok(());
+        }
+    }
+    if root.join("extension/manifest.json").is_file() {
+        tools::extension(&root)?;
+    }
     let initial = match arg.as_deref() {
         Some("--after-update") => ui::Launch::Updated,
         Some("--uninstall") => ui::Launch::Uninstall,
-        Some(value) => match model::youtube_url(value) {
-            Ok(url) => ui::Launch::Download(Some(url)),
+        Some(value) => match browser::parse(&root, value) {
+            Ok(req) => ui::Launch::Browser(req),
             Err(e) => ui::Launch::InvalidLink(e.to_string()),
         },
         None => ui::Launch::Download(None),
@@ -54,7 +67,7 @@ fn app() -> Result<()> {
         image::ImageFormat::Png,
     )?
     .into_rgba8();
-    window::run(root, initial, icon)
+    window::run(root, initial, icon, launch_lock)
 }
 fn main() {
     if let Err(e) = app() {

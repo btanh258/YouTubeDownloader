@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube Downloader</title>
+  <link rel="stylesheet" href="popup.css">
+  <script defer src="pair.js"></script>
+  <script defer src="common.js"></script>
+  <script defer src="popup.js"></script>
+</head>
+<body>
+  <header><img src="icon-32.png" width="26" height="26" alt="">YouTube Downloader</header>
+  <main>
+    <section id="info" hidden>
+      <div id="frame" hidden><img id="photo" alt="" referrerpolicy="no-referrer"><span id="duration" hidden></span></div>
+      <h1 id="title"></h1>
+      <p id="channel" hidden></p>
+    </section>
+    <p id="empty" hidden>Mở một video, Shorts hoặc playlist trên YouTube để chọn nội dung tải.</p>
+    <div id="choose" hidden>
+      <button id="single" aria-pressed="true">Video này</button>
+      <button id="list" aria-pressed="false">Playlist</button>
+    </div>
+    <div id="formats">
+      <button id="mp4" aria-pressed="true"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>Video MP4</button>
+      <button id="mp3" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4"/></svg>Âm thanh MP3</button>
+    </div>
+    <label id="quality">Chất lượng<select id="height"></select></label>
+    <button id="send" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Tải xuống</span></button>
+  </main>
+  <footer>
+    <button id="settings" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h10m4 0h4M8 5h4v4H8zm5 10h4v4h-4z"/></svg>Cài đặt</button>
+    <button id="open">Mở ứng dụng<svg viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></button>
+  </footer>
+  <section id="prefs" hidden>
+    <label><input id="quick" type="checkbox">Tải ngay video vào thư mục gần nhất</label>
+    <p>Playlist luôn mở để bạn chọn video. Định dạng và chất lượng được lưu tự động.</p>
+    <p id="help"></p>
+  </section>
+  <p id="status" role="status" hidden></p>
+</body>
+</html>

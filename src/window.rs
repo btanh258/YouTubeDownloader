@@ -86,6 +86,13 @@ unsafe extern "system" fn frame_proc(
 ) -> isize {
     // SAFETY: comctl32 supplies the live HWND and message parameters.
     unsafe {
+        if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_COPYDATA {
+            return crate::bridge::receive(l).is_some_and(|arg| {
+                BRIDGE
+                    .get()
+                    .is_some_and(|p| p.send_event(Event::Browser(arg)).is_ok())
+            }) as isize;
+        }
         if msg == WM_NCHITTEST {
             let mut pt = POINT {
                 x: l as i16 as i32,
@@ -209,7 +216,9 @@ fn center_window(window: &Window, work: RECT) {
     window.set_outer_position(PhysicalPosition::new(x, y));
 }
 
+static BRIDGE: std::sync::OnceLock<EventLoopProxy<Event>> = std::sync::OnceLock::new();
 enum Event {
+    Browser(String),
     Worker,
     Paint(Instant),
     Accessible(accesskit_winit::Event),
@@ -284,6 +293,7 @@ struct Desktop {
     graphics: softbuffer::Context<OwnedDisplayHandle>,
     root: PathBuf,
     initial: Option<Launch>,
+    launch_lock: Option<std::fs::File>,
     icon: Icon,
     view: Option<View>,
     deadline: Option<Instant>,
@@ -294,6 +304,7 @@ impl Desktop {
         let work = launch_work_area();
         let mut attrs = Window::default_attributes()
             .with_title("YouTube Downloader")
+            .with_class_name(crate::bridge::class(&self.root)?)
             .with_decorations(false)
             .with_undecorated_shadow(true)
             .with_inner_size(LogicalSize::new(FORM_WIDTH, FORM_HEIGHT))
@@ -331,6 +342,8 @@ impl Desktop {
             }),
             window.clone(),
         );
+        caption_bounds(&window, egui::Pos2::ZERO, window.scale_factor() as f32);
+        self.launch_lock.take();
         sync_frame(&window, &self.ctx, theme);
         window.set_visible(true);
         window.request_redraw();
@@ -362,6 +375,10 @@ impl ApplicationHandler<Event> for Desktop {
             return;
         };
         match event {
+            Event::Browser(arg) => {
+                v.app.browser_link(&arg);
+                v.window.request_redraw();
+            }
             Event::Worker => {
                 // Drain results even while minimized, without rendering each progress update.
                 if v.app.events(&self.ctx) {
@@ -431,12 +448,18 @@ impl ApplicationHandler<Event> for Desktop {
         }
     }
 }
-pub fn run(root: PathBuf, initial: Launch, icon: image::RgbaImage) -> Result<()> {
+pub fn run(
+    root: PathBuf,
+    initial: Launch,
+    icon: image::RgbaImage,
+    launch_lock: Option<std::fs::File>,
+) -> Result<()> {
     let el = EventLoop::<Event>::with_user_event().build()?;
     let graphics =
         softbuffer::Context::new(el.owned_display_handle()).map_err(|e| anyhow!("{e}"))?;
     let ctx = Context::default();
     let proxy = el.create_proxy();
+    let _ = BRIDGE.set(proxy.clone());
     let wake = proxy.clone();
     ctx.set_request_repaint_callback(move |r| {
         if let Some(t) = Instant::now().checked_add(r.delay) {
@@ -451,6 +474,7 @@ pub fn run(root: PathBuf, initial: Launch, icon: image::RgbaImage) -> Result<()>
         graphics,
         root,
         initial: Some(initial),
+        launch_lock,
         icon,
         view: None,
         deadline: None,

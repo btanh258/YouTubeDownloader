@@ -481,35 +481,44 @@ pub fn register(exe: &Path) -> Result<()> {
     cmd.set_value("", &format!("\"{}\" \"%1\"", exe.display()))?;
     Ok(())
 }
+macro_rules! assets {
+    ($($name:literal),*) => { &[$(($name, include_bytes!(concat!("../extension/", $name)).as_slice())),*] };
+}
+pub const EXTENSION: &[(&str, &[u8])] = assets!(
+    "manifest.json",
+    "common.js",
+    "content.js",
+    "worker.js",
+    "popup.html",
+    "popup.css",
+    "popup.js",
+    "icon-16.png",
+    "icon-32.png",
+    "icon-48.png",
+    "icon-128.png"
+);
+
 pub fn extension(root: &Path) -> Result<PathBuf> {
     let dir = root.join("extension");
     fs::create_dir_all(&dir)?;
-    for (name, bytes) in [
-        (
-            "manifest.json",
-            include_bytes!("../extension/manifest.json").as_slice(),
-        ),
-        (
-            "content.js",
-            include_bytes!("../extension/content.js").as_slice(),
-        ),
-        (
-            "icon-16.png",
-            include_bytes!("../extension/icon-16.png").as_slice(),
-        ),
-        (
-            "icon-32.png",
-            include_bytes!("../extension/icon-32.png").as_slice(),
-        ),
-        (
-            "icon-48.png",
-            include_bytes!("../extension/icon-48.png").as_slice(),
-        ),
-        (
-            "icon-128.png",
-            include_bytes!("../extension/icon-128.png").as_slice(),
-        ),
-    ] {
+    // Keep a local pairing value out of the source tree and public download links.
+    let key = dir.join("pair.js");
+    if !key.try_exists()? {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("{e}"))?;
+        let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+        write!(
+            tmp,
+            "const YTDL_PAIR = '{:032x}';",
+            u128::from_le_bytes(bytes)
+        )?;
+        if let Err(e) = tmp.persist_noclobber(&key)
+            && e.error.kind() != std::io::ErrorKind::AlreadyExists
+        {
+            return Err(e.into());
+        }
+    }
+    for &(name, bytes) in EXTENSION {
         let p = dir.join(name);
         if fs::read(&p).ok().as_deref() != Some(bytes) {
             let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;

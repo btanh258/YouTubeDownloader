@@ -3482,7 +3482,7 @@ dependencies = [
 
 [[package]]
 name = "youtube-downloader"
-version = "3.4.1"
+version = "3.5.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3491,6 +3491,7 @@ dependencies = [
  "egui",
  "egui-winit",
  "egui_software_backend",
+ "getrandom 0.4.3",
  "image",
  "percent-encoding",
  "rfd",
